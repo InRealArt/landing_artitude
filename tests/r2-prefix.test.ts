@@ -56,3 +56,25 @@ test('DeleteObjects avec Errors vide: succès', async () => {
   const { deleteR2Prefix } = await import('@/lib/r2-client')
   await expect(deleteR2Prefix('a/')).resolves.toBeUndefined()
 })
+
+test('r2PrefixExists: true si au moins un objet, MaxKeys 1', async () => {
+  send.mockResolvedValueOnce({ Contents: [{ Key: 'a/1' }], KeyCount: 1 })
+  const { r2PrefixExists } = await import('@/lib/r2-client')
+  await expect(r2PrefixExists('a/')).resolves.toBe(true)
+  expect(send.mock.calls[0][0].input).toMatchObject({ Prefix: 'a/', MaxKeys: 1 })
+})
+
+test('r2PrefixExists: false si aucun objet', async () => {
+  send.mockResolvedValueOnce({})
+  const { r2PrefixExists } = await import('@/lib/r2-client')
+  await expect(r2PrefixExists('a/')).resolves.toBe(false)
+  send.mockResolvedValueOnce({ Contents: [] })
+  await expect(r2PrefixExists('a/')).resolves.toBe(false)
+})
+
+test('r2PrefixExists: propage l erreur et refuse un préfixe vide', async () => {
+  send.mockRejectedValueOnce(new Error('r2 down'))
+  const { r2PrefixExists } = await import('@/lib/r2-client')
+  await expect(r2PrefixExists('a/')).rejects.toThrow('r2 down')
+  await expect(r2PrefixExists('')).rejects.toThrow()
+})

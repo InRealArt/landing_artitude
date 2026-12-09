@@ -6,7 +6,7 @@ import { alertTeam, sendPendingReviewEmail } from './notify'
 
 export type ConfirmOutcome = 'CONFIRMED' | 'NEEDS_REVIEW' | 'ALREADY_DONE' | 'EXPIRED' | 'INVALID'
 
-type PhotoUrls = { cover?: string; exterior?: string[]; interior?: string[]; owner?: string; artworks?: string[] }
+type PhotoUrls = { cover?: string; exterior?: string[]; interior?: string[]; owner?: string; artworks?: string[]; r2Folder?: string }
 
 const isUniqueViolation = (e: unknown) => typeof e === 'object' && e !== null && (e as { code?: string }).code === 'P2002'
 

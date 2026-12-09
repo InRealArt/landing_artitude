@@ -3,6 +3,7 @@ import { GmbApiError } from '@/lib/gmb/api'
 import { deleteR2Prefix } from '@/lib/r2-client'
 import { DAILY_CREATION_CAP, NEVER_VERIFIED_AFTER_DAYS, PURGE_AFTER_DAYS, RETRY_WINDOW_DAYS } from './config'
 import { alertTeam, sendPendingReviewEmail, type AlertKind } from './notify'
+import { artistPrefix, photoPrefix, r2FolderOf } from './r2-folder'
 import { finalizeIfVerified, provisionRegistration } from './provision'
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -137,8 +138,11 @@ async function purgePending(now: Date, report: SweepReport): Promise<void> {
   for (const reg of regs) {
     await guarded(report, 'purge', async () => {
       // Photos d'abord : si R2 échoue, la ligne reste et la suppression est retentée au prochain passage.
-      await deleteR2Prefix(`ARTITUDE/${reg.publicId}/`)
-      await deleteR2Prefix(`artists/${reg.publicId}/`)
+      // Invariant (voir chooseR2Folder) : r2Folder a été choisi vide pour cette seule demande, on peut donc le purger
+      // sans toucher aux photos d'un autre artiste ni d'un homonyme. Anciennes lignes : dossier = publicId.
+      const folder = r2FolderOf(reg.photoUrls) ?? reg.publicId
+      await deleteR2Prefix(photoPrefix(folder))
+      await deleteR2Prefix(artistPrefix(folder))
       const res = await prisma.artitudeRegistration.deleteMany({ where: { id: reg.id, status: 'PENDING_CONFIRMATION' } })
       if (res.count > 0) report.purged++
     })

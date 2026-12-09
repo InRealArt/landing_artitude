@@ -9,6 +9,8 @@ export type PhotoUrls = {
   interior: string[]
   owner: string
   artworks: string[]
+  /** Dossier R2 choisi à la soumission (ignoré par buildMediaItems ; sert au nettoyage et à la purge). */
+  r2Folder?: string
 }
 
 export type RegistrationForGmb = {

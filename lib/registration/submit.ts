@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import sharp from 'sharp'
 import { prisma } from '@/lib/prisma'
-import { uploadToR2, deleteR2Prefix } from '@/lib/r2-client'
+import { uploadToR2, deleteR2Prefix, r2PrefixExists } from '@/lib/r2-client'
 import { geocode } from '@/lib/geocode'
 import { CONFIRMATION_TTL_DAYS, RESEND_MIN_INTERVAL_MINUTES } from './config'
 import { createToken } from './tokens'
 import { sendConfirmationEmail } from './notify'
+import { artistPrefix, chooseR2Folder, photoPrefix } from './r2-folder'
 import type { PhotoFile, RegistrationInput } from './parse'
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -66,8 +67,11 @@ export async function submitRegistration(input: RegistrationInput, photos: Photo
   if (rows.length > 0) return { publicId: rows[0].publicId }
 
   const publicId = randomUUID()
-  const photoPrefix = `ARTITUDE/${publicId}/`
-  const artistPrefix = `artists/${publicId}/`
+  // Convention historique ARTITUDE/<Prénom Nom>/ ; suffixe si le dossier existe déjà (jamais d'écrasement).
+  // Avant tout envoi : si la vérification échoue, rien n'a été écrit et il n'y a rien à nettoyer.
+  const r2Folder = await chooseR2Folder(publicId, input.firstName, input.lastName, r2PrefixExists)
+  const photoDir = photoPrefix(r2Folder)
+  const artistDir = artistPrefix(r2Folder)
 
   let uploads: Array<readonly [string, string]>
   let artistImageUrl: string
@@ -77,7 +81,7 @@ export async function submitRegistration(input: RegistrationInput, photos: Photo
     ;[uploads, artistImageUrl, coords] = await Promise.all([
       Promise.all(photos.map(async ({ key, file }) => {
         const url = await uploadToR2({
-          key: `${photoPrefix}${R2_FOLDERS[key]}.${EXT[file.type] ?? 'jpg'}`,
+          key: `${photoDir}${R2_FOLDERS[key]}.${EXT[file.type] ?? 'jpg'}`,
           body: Buffer.from(await file.arrayBuffer()),
           contentType: file.type,
         })
@@ -85,12 +89,12 @@ export async function submitRegistration(input: RegistrationInput, photos: Photo
       })),
       (async () => {
         const webp = await sharp(Buffer.from(await owner.file.arrayBuffer())).webp().toBuffer()
-        return uploadToR2({ key: `${artistPrefix}${publicId}.webp`, body: webp, contentType: 'image/webp' })
+        return uploadToR2({ key: `${artistDir}${r2Folder}.webp`, body: webp, contentType: 'image/webp' })
       })(),
       geocode(input.addressLine, input.postalCode, input.locality, input.regionCode),
     ])
   } catch (err) {
-    await cleanup([photoPrefix, artistPrefix])
+    await cleanup([photoDir, artistDir])
     throw err
   }
 
@@ -128,6 +132,7 @@ export async function submitRegistration(input: RegistrationInput, photos: Photo
           interior: urls('interior'),
           owner: url.get('owner') as string,
           artworks: urls('artwork'),
+          r2Folder,
         },
         artistImageUrl,
         termsAcceptedAt: now,
@@ -137,7 +142,7 @@ export async function submitRegistration(input: RegistrationInput, photos: Photo
       },
     })
   } catch (err) {
-    await cleanup([photoPrefix, artistPrefix])
+    await cleanup([photoDir, artistDir])
     throw err
   }
 

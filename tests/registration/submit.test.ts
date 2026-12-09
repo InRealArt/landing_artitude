@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
-const { rows, prismaMock, uploaded, uploadToR2, deleteR2Prefix, sendConfirmationEmail, verifyTurnstile } = vi.hoisted(() => {
+const { rows, prismaMock, uploaded, uploadToR2, deleteR2Prefix, r2PrefixExists, sendConfirmationEmail, verifyTurnstile } = vi.hoisted(() => {
   const rows: Array<Record<string, any>> = []
   const prismaMock = {
     artitudeRegistration: {
@@ -29,12 +29,13 @@ const { rows, prismaMock, uploaded, uploadToR2, deleteR2Prefix, sendConfirmation
   return {
     rows, prismaMock, uploaded, uploadToR2,
     deleteR2Prefix: vi.fn(async (..._a: unknown[]) => {}),
+    r2PrefixExists: vi.fn(async (..._a: unknown[]) => false),
     sendConfirmationEmail: vi.fn(async (..._args: unknown[]) => {}),
     verifyTurnstile: vi.fn(async (..._args: unknown[]) => true),
   }
 })
 vi.mock('@/lib/prisma', () => ({ prisma: prismaMock }))
-vi.mock('@/lib/r2-client', () => ({ uploadToR2, deleteR2Prefix }))
+vi.mock('@/lib/r2-client', () => ({ uploadToR2, deleteR2Prefix, r2PrefixExists }))
 vi.mock('sharp', () => ({ default: () => ({ webp: () => ({ toBuffer: async () => Buffer.from('webp') }) }) }))
 vi.mock('@/lib/registration/notify', () => ({ sendConfirmationEmail }))
 vi.mock('@/lib/turnstile', () => ({ verifyTurnstile }))
@@ -76,6 +77,7 @@ beforeEach(() => {
   rows.length = 0
   uploaded.length = 0
   vi.clearAllMocks()
+  r2PrefixExists.mockResolvedValue(false)
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(NOW)
   vi.stubEnv('GMB_AUTO_CREATION_ENABLED', 'true')
@@ -126,11 +128,11 @@ describe('parseRegistration', () => {
 })
 
 describe('submitRegistration', () => {
-  test('crée la demande, photos sous ARTITUDE/<uuid>/, jeton haché, expire à 7 jours', async () => {
+  test('crée la demande, photos sous ARTITUDE/<Prénom Nom>/, jeton haché, expire à 7 jours', async () => {
     const p = parsed()
     const { publicId } = await submitRegistration(p.data, p.photos)
     expect(uploaded.length).toBeGreaterThan(0)
-    expect(uploaded.every((k) => k.startsWith(`ARTITUDE/${publicId}/`) || k.startsWith(`artists/${publicId}/`))).toBe(true)
+    expect(uploaded.every((k) => k.startsWith('ARTITUDE/Ada Lovelace/') || k === 'artists/Ada Lovelace/Ada Lovelace.webp')).toBe(true)
     const created = rows[0]
     expect(created.status).toBe('PENDING_CONFIRMATION')
     expect(created.publicId).toBe(publicId)
@@ -141,8 +143,66 @@ describe('submitRegistration', () => {
     expect(created.confirmationSentAt).toEqual(NOW)
     expect(created.termsAcceptedAt).toEqual(NOW)
     expect(created.newsletterConsentAt).toEqual(NOW)
-    expect(created.photoUrls.cover).toContain(`ARTITUDE/${publicId}/`)
-    expect(created.artistImageUrl).toContain(`artists/${publicId}/${publicId}.webp`)
+    expect(created.photoUrls.cover).toContain('ARTITUDE/Ada Lovelace/cover/main.jpg')
+    expect(created.photoUrls.r2Folder).toBe('Ada Lovelace')
+    expect(created.artistImageUrl).toBe('https://r2.test/artists/Ada Lovelace/Ada Lovelace.webp')
+  })
+
+
+  test('disposition R2 historique: nom en casse titre, accents conservés', async () => {
+    const p = parsed({ firstName: 'jean-pierre', lastName: 'éMILE dupont' })
+    await submitRegistration(p.data, p.photos)
+    expect(uploaded).toContain('ARTITUDE/Jean-pierre Émile Dupont/cover/main.jpg')
+    expect(uploaded).toContain('ARTITUDE/Jean-pierre Émile Dupont/owner/main.jpg')
+    expect(uploaded).toContain('ARTITUDE/Jean-pierre Émile Dupont/interior/1.jpg')
+    expect(uploaded).toContain('ARTITUDE/Jean-pierre Émile Dupont/artworks/1.jpg')
+    expect(uploaded).toContain('artists/Jean-pierre Émile Dupont/Jean-pierre Émile Dupont.webp')
+    expect(rows[0].photoUrls.r2Folder).toBe('Jean-pierre Émile Dupont')
+    expect(r2PrefixExists).toHaveBeenCalledWith('ARTITUDE/Jean-pierre Émile Dupont/')
+    expect(r2PrefixExists).toHaveBeenCalledWith('artists/Jean-pierre Émile Dupont/')
+  })
+
+  test('dossier déjà occupé: suffixe des 4 premiers caractères du publicId, jamais d écrasement', async () => {
+    r2PrefixExists.mockImplementation(async (p: unknown) => p === 'ARTITUDE/Ada Lovelace/')
+    const p = parsed()
+    const { publicId } = await submitRegistration(p.data, p.photos)
+    const folder = `Ada Lovelace (${publicId.slice(0, 4)})`
+    expect(uploaded.every((k) => k.startsWith(`ARTITUDE/${folder}/`) || k === `artists/${folder}/${folder}.webp`)).toBe(true)
+    expect(uploaded.some((k) => k.startsWith('ARTITUDE/Ada Lovelace/'))).toBe(false)
+    expect(rows[0].photoUrls.r2Folder).toBe(folder)
+  })
+
+  test('double collision: 8 premiers caractères', async () => {
+    r2PrefixExists.mockImplementation(async (p: unknown) => !/\([0-9a-f]{8}\)\/$/.test(p as string))
+    const p = parsed()
+    const { publicId } = await submitRegistration(p.data, p.photos)
+    expect(rows[0].photoUrls.r2Folder).toBe(`Ada Lovelace (${publicId.slice(0, 8)})`)
+  })
+
+  test('nom sans caractère exploitable: dossier = publicId', async () => {
+    const p = parsed({ firstName: '///', lastName: '\\\\' })
+    const { publicId } = await submitRegistration(p.data, p.photos)
+    expect(rows[0].photoUrls.r2Folder).toBe(publicId)
+    expect(uploaded).toContain(`artists/${publicId}/${publicId}.webp`)
+  })
+
+  test('échec R2: nettoyage du dossier choisi (suffixé), jamais du dossier préexistant', async () => {
+    r2PrefixExists.mockImplementation(async (p: unknown) => p === 'artists/Ada Lovelace/')
+    uploadToR2.mockRejectedValueOnce(new Error('r2 down'))
+    const p = parsed()
+    await expect(submitRegistration(p.data, p.photos)).rejects.toThrow()
+    const deleted = deleteR2Prefix.mock.calls.map((c) => c[0] as string)
+    expect(deleted).toHaveLength(2)
+    expect(deleted.every((d) => /^(ARTITUDE|artists)\/Ada Lovelace \([0-9a-f]{4}\)\/$/.test(d))).toBe(true)
+  })
+
+  test('échec de la vérification R2: aucune écriture, aucune ligne, aucun nettoyage', async () => {
+    r2PrefixExists.mockRejectedValueOnce(new Error('r2 list down'))
+    const p = parsed()
+    await expect(submitRegistration(p.data, p.photos)).rejects.toThrow()
+    expect(uploadToR2).not.toHaveBeenCalled()
+    expect(deleteR2Prefix).not.toHaveBeenCalled()
+    expect(rows).toHaveLength(0)
   })
 
   test('même e-mail en attente: nouveau lien, données et photos inchangées', async () => {

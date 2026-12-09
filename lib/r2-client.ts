@@ -39,6 +39,13 @@ export async function uploadToR2({
   return `${R2_PUBLIC_URL}/${key}`
 }
 
+/** Vrai si au moins un objet existe sous le préfixe. Lève en cas d'échec : l'appelant ne doit jamais supposer « libre ». */
+export async function r2PrefixExists(prefix: string): Promise<boolean> {
+  if (!prefix.trim()) throw new Error('r2PrefixExists: préfixe vide refusé')
+  const page = await r2.send(new ListObjectsV2Command({ Bucket: R2_BUCKET_NAME, Prefix: prefix, MaxKeys: 1 }))
+  return (page.Contents ?? []).length > 0
+}
+
 /** Supprime tous les objets dont la clé commence par le préfixe (ex. `ARTITUDE/Nom/`). */
 export async function deleteR2Prefix(prefix: string): Promise<void> {
   if (!prefix.trim()) throw new Error('deleteR2Prefix: préfixe vide refusé')

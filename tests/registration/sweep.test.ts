@@ -161,6 +161,23 @@ describe('runDailySweep', () => {
     expect(report.purged).toBe(1)
   })
 
+  test('purge: supprime le dossier r2Folder de photoUrls', async () => {
+    reg({ status: 'PENDING_CONFIRMATION', createdAt: daysAgo(30), confirmedAt: null, photoUrls: { r2Folder: 'Jean Dupont' } })
+    await runDailySweep(NOW)
+    expect(h.deleteR2Prefix.mock.calls.map((c) => c[0])).toEqual(['ARTITUDE/Jean Dupont/', 'artists/Jean Dupont/'])
+  })
+
+  test('purge: deux demandes de même nom (la seconde suffixée), chacune ne supprime que son propre dossier', async () => {
+    // Invariant : le dossier n'a été attribué qu'à cette demande (il était vide à sa création), donc le purger est sûr.
+    reg({ status: 'PENDING_CONFIRMATION', createdAt: daysAgo(40), confirmedAt: null, photoUrls: { r2Folder: 'Jean Dupont' } })
+    reg({ status: 'PENDING_CONFIRMATION', createdAt: daysAgo(5), confirmedAt: null, confirmationExpiresAt: daysAgo(-2), photoUrls: { r2Folder: 'Jean Dupont (abcd)' } })
+    await runDailySweep(NOW)
+    const calls = h.deleteR2Prefix.mock.calls.map((c) => c[0])
+    expect(calls).toEqual(['ARTITUDE/Jean Dupont/', 'artists/Jean Dupont/'])
+    expect(calls.some((c) => String(c).includes('(abcd)'))).toBe(false)
+    expect(h.rows).toHaveLength(1)
+  })
+
   test('PENDING_CONFIRMATION depuis 29 jours: conservé', async () => {
     reg({ status: 'PENDING_CONFIRMATION', createdAt: daysAgo(29), confirmedAt: null })
     await runDailySweep(NOW)
