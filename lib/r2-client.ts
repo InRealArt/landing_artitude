@@ -1,4 +1,4 @@
-import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3'
+import { S3Client, PutObjectCommand, ListObjectsV2Command, DeleteObjectsCommand } from '@aws-sdk/client-s3'
 
 const R2_ACCOUNT_ID = process.env.R2_ACCOUNT_ID
 const R2_ACCESS_KEY_ID = process.env.R2_ACCESS_KEY_ID
@@ -37,4 +37,20 @@ export async function uploadToR2({
     })
   )
   return `${R2_PUBLIC_URL}/${key}`
+}
+
+/** Supprime tous les objets dont la clé commence par le préfixe (ex. `ARTITUDE/Nom/`). */
+export async function deleteR2Prefix(prefix: string): Promise<void> {
+  if (!prefix.trim()) throw new Error('deleteR2Prefix: préfixe vide refusé')
+  let continuationToken: string | undefined
+  do {
+    const page = await r2.send(
+      new ListObjectsV2Command({ Bucket: R2_BUCKET_NAME, Prefix: prefix, ContinuationToken: continuationToken })
+    )
+    const keys = (page.Contents ?? []).flatMap((o) => (o.Key ? [{ Key: o.Key }] : []))
+    if (keys.length > 0) {
+      await r2.send(new DeleteObjectsCommand({ Bucket: R2_BUCKET_NAME, Delete: { Objects: keys, Quiet: true } }))
+    }
+    continuationToken = page.IsTruncated ? page.NextContinuationToken : undefined
+  } while (continuationToken)
 }

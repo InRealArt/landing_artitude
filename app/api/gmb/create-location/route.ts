@@ -4,21 +4,13 @@ import { randomUUID } from 'crypto'
 import { generateGmbExcel, GmbExcelData } from '@/lib/gmb-excel'
 import { uploadToR2 } from '@/lib/r2-client'
 import { addContactToBrevo } from '@/lib/brevo'
+import { escapeHtml } from '@/lib/html'
 import { prisma } from '@/lib/prisma'
 import { Prisma } from '@/src/generated/prisma/client'
 
 const BREVO_API_URL = 'https://api.brevo.com/v3/smtp/email'
 const RECIPIENT_EMAIL = 'teaminrealart@gmail.com'
 const MAX_PHOTO_SIZE = 1 * 1024 * 1024 // 1 MB
-
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
-}
 
 function toSlug(name: string): string {
   return name

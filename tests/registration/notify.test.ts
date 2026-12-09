@@ -1,0 +1,128 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+
+vi.mock('@/lib/gmb-excel', () => ({ generateGmbExcel: vi.fn(async () => Buffer.from('xlsx')) }))
+
+import {
+  alertTeam, sendConfirmationEmail, sendPendingReviewEmail, sendVerifiedEmail, type AlertKind,
+} from '@/lib/registration/notify'
+
+const fetchMock = vi.fn()
+const lastBody = () => JSON.parse(fetchMock.mock.calls.at(-1)![1].body)
+
+const reg = (over: Record<string, unknown> = {}) => ({
+  id: 12,
+  publicId: 'pub-1',
+  firstName: 'Ada',
+  lastName: 'Lovelace',
+  contactEmail: 'ada@example.com',
+  language: 'fr',
+  businessName: 'Atelier <b>Ada</b>',
+  businessDescription: '',
+  addressLine: '1 rue X',
+  postalCode: '75001',
+  locality: 'Paris',
+  regionCode: 'FR',
+  phone: '+33102030405',
+  websiteUri: null,
+  publicAccess: 'HOURS',
+  hours: [{ day: 'MONDAY', open: true, openTime: '09:00', closeTime: '18:00' }],
+  latitude: null,
+  longitude: null,
+  photoUrls: { cover: 'https://r2/c.jpg', exterior: [], interior: [], owner: 'https://r2/o.jpg', artworks: [] },
+  ...over,
+})
+
+beforeEach(() => {
+  vi.stubEnv('BREVO_API_KEY', 'key')
+  vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://artitude.test/')
+  vi.stubGlobal('fetch', fetchMock)
+  fetchMock.mockReset()
+  fetchMock.mockResolvedValue(new Response('{}', { status: 201 }))
+})
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+})
+
+describe('e-mails à l’artiste', () => {
+  test('e-mail en anglais et lien', async () => {
+    await sendConfirmationEmail(reg({ language: 'en' }), 'tok')
+    expect(lastBody().htmlContent).toContain('https://artitude.test/en/inscription/confirmer?token=tok')
+    expect(lastBody().to[0].email).toBe('ada@example.com')
+  })
+
+  test('e-mail en français par défaut, expéditeur par défaut, HTML échappé', async () => {
+    await sendConfirmationEmail(reg({ language: 'de' }), 'tok')
+    const body = lastBody()
+    expect(body.htmlContent).toContain('/fr/inscription/confirmer?token=tok')
+    expect(body.sender.email).toBe('events@inrealart.com')
+    expect(body.htmlContent).toContain('Atelier &lt;b&gt;Ada&lt;/b&gt;')
+    expect(body.htmlContent).not.toContain('<b>Ada')
+    expect(fetchMock.mock.calls[0][1].headers['api-key']).toBe('key')
+  })
+
+  test('expéditeur configurable', async () => {
+    vi.stubEnv('BREVO_SENDER_EMAIL', 'x@y.fr')
+    await sendConfirmationEmail(reg(), 'tok')
+    expect(lastBody().sender.email).toBe('x@y.fr')
+  })
+
+  test('sans NEXT_PUBLIC_SITE_URL : échec explicite', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SITE_URL', '')
+    await expect(sendConfirmationEmail(reg(), 'tok')).rejects.toThrow(/NEXT_PUBLIC_SITE_URL/)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  test.each(['fr', 'en'])('fiche vérifiée (%s) : lien Maps, contact et délai', async (language) => {
+    await sendVerifiedEmail(reg({ language }), 'https://maps.google.com/?cid=1')
+    const html = lastBody().htmlContent as string
+    expect(html).toContain('https://maps.google.com/?cid=1')
+    expect(html).toContain('teaminrealart@gmail.com')
+    expect(html).toContain(language === 'fr' ? '7 jours ouvrés' : '7 business days')
+  })
+
+  test('contact de la fiche configurable', async () => {
+    vi.stubEnv('LISTING_CONTACT_EMAIL', 'contact@inrealart.com')
+    await sendVerifiedEmail(reg(), 'https://maps.google.com/?cid=1')
+    expect(lastBody().htmlContent).toContain('contact@inrealart.com')
+  })
+
+  test('en attente de revue', async () => {
+    await sendPendingReviewEmail(reg({ language: 'en' }))
+    expect(lastBody().to[0].email).toBe('ada@example.com')
+    expect(lastBody().subject).toBeTruthy()
+  })
+
+  test('échec Brevo : erreur', async () => {
+    fetchMock.mockResolvedValue(new Response('bad', { status: 400 }))
+    await expect(sendPendingReviewEmail(reg())).rejects.toThrow(/Brevo/)
+  })
+})
+
+describe('alertes équipe', () => {
+  test('alerte de panne avec Excel', async () => {
+    await alertTeam('PERSISTENT_FAILURE', reg(), 'boom')
+    const body = lastBody()
+    expect(body.attachment[0].name).toMatch(/\.xlsx$/)
+    expect(body.attachment[0].content).toBe(Buffer.from('xlsx').toString('base64'))
+    expect(body.to[0].email).toBe('teaminrealart@gmail.com')
+    expect(body.subject).toContain('PERSISTENT_FAILURE')
+    expect(body.htmlContent).toContain('boom')
+  })
+
+  test('destinataire configurable', async () => {
+    vi.stubEnv('ALERT_RECIPIENT_EMAIL', 'ops@inrealart.com')
+    await alertTeam('DAILY_CAP', reg())
+    expect(lastBody().to[0].email).toBe('ops@inrealart.com')
+  })
+
+  test.each<AlertKind>([
+    'PERSISTENT_FAILURE', 'GOOGLE_DUPLICATE', 'NAME_MATCH', 'CLOSED_TO_PUBLIC', 'NO_VERIFICATION_METHOD',
+    'DAILY_CAP', 'NEVER_VERIFIED', 'PHOTO_REJECTED', 'GOOGLE_REJECTED',
+  ])('alerte %s', async (kind) => {
+    await alertTeam(kind, reg(), 'détail <script>')
+    const html = lastBody().htmlContent as string
+    expect(html).toContain('&lt;script&gt;')
+    expect(html).toContain('Ada Lovelace')
+  })
+})

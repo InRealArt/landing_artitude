@@ -1,0 +1,196 @@
+import sharp, { type Metadata } from 'sharp'
+import { getAccessToken, gmbFetch } from '@/lib/gmb-client'
+import type { GoogleLocationCandidate } from './duplicates'
+import type { GmbLocationPayload, GmbMediaCategory } from './location-payload'
+
+const INFO_API = 'https://mybusinessbusinessinformation.googleapis.com/v1'
+const VERIFICATION_API = 'https://mybusinessverifications.googleapis.com/v1'
+const V4_API = 'https://mybusiness.googleapis.com/v4'
+const UPLOAD_API = 'https://mybusiness.googleapis.com/upload/v1/media'
+
+// Limites Google pour les photos : JPG/PNG, de 10 Ko à 5 Mo, 250 px minimum de chaque côté
+const MIN_PHOTO_BYTES = 10 * 1024
+const MAX_PHOTO_BYTES = 5 * 1024 * 1024
+const MIN_PHOTO_SIDE = 250
+
+export type PostalAddress = {
+  regionCode: string
+  languageCode?: string
+  postalCode?: string
+  locality?: string
+  addressLines: string[]
+}
+
+export type VerificationOption = {
+  verificationMethod: string
+  phoneNumber?: string
+  emailData?: { domainName?: string; userName?: string }
+  addressData?: unknown
+}
+
+export type VerifyRequest = {
+  method: 'AUTO' | string
+  languageCode: string
+  phoneNumber?: string
+  emailAddress?: string
+  mailerContact?: string
+}
+
+export class GmbApiError extends Error {
+  status: number
+  retryable: boolean
+  body: string
+
+  constructor(message: string, status: number, body: string, retryable = status === 429 || status >= 500) {
+    super(message)
+    this.name = 'GmbApiError'
+    this.status = status
+    this.body = body
+    this.retryable = retryable
+  }
+}
+
+const isRetryableStatus = (status: number) => status === 429 || status >= 500
+
+function networkError(err: unknown): GmbApiError {
+  return new GmbApiError(`Google API network error: ${err instanceof Error ? err.message : String(err)}`, 0, '', true)
+}
+
+async function failure(res: Response, what: string): Promise<GmbApiError> {
+  const body = await res.text().catch(() => '')
+  return new GmbApiError(`Google API ${what} failed (${res.status})`, res.status, body, isRetryableStatus(res.status))
+}
+
+function account(): string {
+  const id = process.env.GOOGLE_GMB_ACCOUNT_ID
+  if (!id) throw new Error('GOOGLE_GMB_ACCOUNT_ID not configured')
+  return id.startsWith('accounts/') ? id : `accounts/${id}`
+}
+
+async function call<T>(url: string, init: RequestInit = {}, accessToken?: string): Promise<T> {
+  let res: Response
+  try {
+    res = await gmbFetch(url, init, accessToken)
+  } catch (err) {
+    throw networkError(err)
+  }
+  if (!res.ok) throw await failure(res, `${init.method ?? 'GET'} ${url.split('?')[0]}`)
+  const text = await res.text()
+  return (text ? JSON.parse(text) : {}) as T
+}
+
+const post = <T>(url: string, body: unknown, accessToken?: string) =>
+  call<T>(url, { method: 'POST', body: JSON.stringify(body) }, accessToken)
+
+export async function searchGoogleLocations(title: string, address: PostalAddress): Promise<GoogleLocationCandidate[]> {
+  const data = await post<{ googleLocations?: Array<{ location?: GoogleLocationCandidate }> }>(
+    `${INFO_API}/googleLocations:search`,
+    { location: { title, storefrontAddress: address } },
+  )
+  return (data.googleLocations ?? []).flatMap((g) => (g.location ? [g.location] : []))
+}
+
+/** requestId rend la création idempotente en cas de nouvelle tentative. */
+export async function createLocation(payload: GmbLocationPayload, requestId: string): Promise<{ name: string }> {
+  const data = await post<{ name: string }>(
+    `${INFO_API}/${account()}/locations?requestId=${encodeURIComponent(requestId)}`,
+    payload,
+  )
+  return { name: data.name }
+}
+
+export async function getLocationMetadata(locationName: string): Promise<{ mapsUri?: string }> {
+  const data = await call<{ metadata?: { mapsUri?: string } }>(`${INFO_API}/${locationName}?readMask=metadata`)
+  return { mapsUri: data.metadata?.mapsUri }
+}
+
+async function downloadPhoto(url: string): Promise<Buffer> {
+  let res: Response
+  try {
+    res = await fetch(url)
+  } catch (err) {
+    throw networkError(err)
+  }
+  if (!res.ok) throw await failure(res, 'photo download')
+  return Buffer.from(await res.arrayBuffer())
+}
+
+function refused(reason: string): GmbApiError {
+  return new GmbApiError(`Photo refused: ${reason}`, 400, reason, false)
+}
+
+/**
+ * Envoi d'une photo en 3 temps (startUpload, octets, création du média), seul parcours testé en réel.
+ * Une photo hors limites ou refusée par Google (4xx) lève une erreur non réessayable.
+ */
+export async function addMedia(
+  locationName: string,
+  item: { sourceUrl: string; category: GmbMediaCategory },
+): Promise<void> {
+  const input = await downloadPhoto(item.sourceUrl)
+  let meta: Metadata
+  try {
+    meta = await sharp(input).metadata()
+  } catch {
+    throw refused('image illisible')
+  }
+  if ((meta.width ?? 0) < MIN_PHOTO_SIDE || (meta.height ?? 0) < MIN_PHOTO_SIDE) {
+    throw refused(`image trop petite (${meta.width} x ${meta.height} px, minimum ${MIN_PHOTO_SIDE} px)`)
+  }
+  let bytes: Uint8Array = input
+  if (meta.format !== 'jpeg' && meta.format !== 'png') {
+    bytes = await sharp(input).rotate().jpeg({ quality: 90 }).toBuffer()
+  }
+  if (bytes.length < MIN_PHOTO_BYTES || bytes.length > MAX_PHOTO_BYTES) {
+    throw refused(`poids hors limites (${bytes.length} octets, entre 10 Ko et 5 Mo)`)
+  }
+  const contentType = meta.format === 'png' ? 'image/png' : 'image/jpeg'
+
+  const token = await getAccessToken().catch((err) => {
+    throw networkError(err)
+  })
+  const mediaUrl = `${V4_API}/${account()}/${locationName}/media`
+
+  const { resourceName } = await post<{ resourceName: string }>(`${mediaUrl}:startUpload`, {}, token)
+
+  let upload: Response
+  try {
+    upload = await fetch(`${UPLOAD_API}/${resourceName}?upload_type=media`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': contentType },
+      body: new Uint8Array(bytes),
+    })
+  } catch (err) {
+    throw networkError(err)
+  }
+  if (!upload.ok) throw await failure(upload, 'media upload')
+
+  await post(
+    mediaUrl,
+    { mediaFormat: 'PHOTO', locationAssociation: { category: item.category }, dataRef: { resourceName } },
+    token,
+  )
+}
+
+export async function fetchVerificationOptions(locationName: string, languageCode: string): Promise<VerificationOption[]> {
+  const data = await post<{ options?: VerificationOption[] }>(`${VERIFICATION_API}/${locationName}:fetchVerificationOptions`, {
+    languageCode,
+  })
+  return data.options ?? []
+}
+
+export async function verifyLocation(
+  locationName: string,
+  request: VerifyRequest,
+): Promise<{ name: string; state?: string }> {
+  const data = await post<{ verification?: { name?: string; state?: string } }>(
+    `${VERIFICATION_API}/${locationName}:verify`,
+    request,
+  )
+  return { name: data.verification?.name ?? '', state: data.verification?.state }
+}
+
+export async function hasVoiceOfMerchant(locationName: string): Promise<boolean> {
+  const data = await call<{ hasVoiceOfMerchant?: boolean }>(`${VERIFICATION_API}/${locationName}/VoiceOfMerchantState`)
+  return data.hasVoiceOfMerchant === true
+}

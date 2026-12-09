@@ -421,5 +421,33 @@
         "description": "Artitude est un écosystème créé par InRealArt pour dynamiser la mise en avant locale et l'optimisation des ateliers d'art de manière indépendante.",
         "copyright": "Artitude by InRealArt. Tous droits réservés. © 2026.",
         "tagline": "Créé par et pour des artistes indépendants."
+    },
+    "registration": {
+        "emails": {
+            "confirmation": {
+                "subject": "Confirmez votre inscription à Artitude",
+                "greeting": "Bonjour {firstName},",
+                "intro": "Merci d'avoir inscrit votre atelier « {businessName} » sur Artitude. Pour finaliser votre inscription et créer votre fiche Google, confirmez votre adresse e-mail.",
+                "button": "Confirmer mon inscription",
+                "expiry": "Ce lien est valable {days} jours.",
+                "ignore": "Si vous n'êtes pas à l'origine de cette demande, ignorez simplement ce message.",
+                "signature": "L'équipe Artitude"
+            },
+            "verified": {
+                "subject": "Votre fiche Google est en ligne",
+                "greeting": "Bonjour {firstName},",
+                "intro": "La fiche Google de votre atelier « {businessName} » est vérifiée et publiée.",
+                "link": "Voir ma fiche sur Google Maps",
+                "contact": "Pour reprendre la main sur votre fiche ou la faire retirer, écrivez-nous à {contactEmail} dans un délai de 7 jours ouvrés.",
+                "signature": "L'équipe Artitude"
+            },
+            "pendingReview": {
+                "subject": "Votre inscription est en cours d'examen",
+                "greeting": "Bonjour {firstName},",
+                "intro": "Nous avons bien reçu l'inscription de votre atelier « {businessName} ». Elle nécessite une vérification manuelle de notre équipe.",
+                "next": "Nous revenons vers vous très prochainement par e-mail.",
+                "signature": "L'équipe Artitude"
+            }
+        }
     }
 }
