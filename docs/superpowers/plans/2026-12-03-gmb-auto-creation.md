@@ -34,7 +34,7 @@ Détails dans la spec, section « Résultats du test réel ». Conséquences par
 - **Tâche 3 :** catégorie `categories/gcid:art_studio` ; normaliser téléphone (format Google) et URL (`/` final) avant comparaison des doublons.
 - **Tâche 4 :** photos via l'API v4 en 3 temps (`startUpload`, octets, `media`), conversion AVIF/HEIF en JPEG, 10 Ko à 5 Mo, 250 px minimum.
 - **Tâche 7 :** après création, lancer `AUTO` si proposée ; sinon `NEEDS_REVIEW`.
-- **Tâche 8 :** aucune méthode à code n'a été proposée sur ce compte ; la page de saisie du code est secondaire, `AUTO` est le parcours principal. Décider si on la garde ou si on la reporte.
+- **Tâche 8 :** reportée (décision du 2026-12-09) : parcours en mode automatique, sans page de saisie du code.
 - **Tâche 9 :** gérer l'état « vérifiée, en attente de publication » (`hasVoiceOfMerchant=false` pendant environ 3 h) et ne passer à `VERIFIED` que lorsque `hasVoiceOfMerchant=true`.
 - **Tâche 12 :** ajouter les API Verifications et My Business v4 aux contrôles préalables et à la documentation.
 
@@ -535,6 +535,8 @@ Le verrou dure 5 minutes. Le contrôle du plafond compte les lignes dont `gmbCre
 ---
 
 ### Task 8 : Étape 4, vérification par l'artiste
+
+> **REPORTÉE (décision du 2026-12-09).** Le parcours est entièrement automatique : Google propose `AUTO` et la fiche est publiée environ 3 h plus tard, sans action de l'artiste. Cette tâche (page de saisie du code) n'est pas réalisée. Si `AUTO` n'est pas proposé, la demande passe en `NEEDS_REVIEW` avec alerte à l'équipe. À reprendre seulement si ce cas se produit réellement. Les tâches suivantes ne doivent pas en dépendre ; `finalizeIfVerified` (suivi `hasVoiceOfMerchant` → `VERIFIED`) est à porter dans la tâche 9.
 
 **Files :**
 - Create : `lib/registration/verification.ts`, `app/api/artitude/verification/start/route.ts`, `app/api/artitude/verification/complete/route.ts`, `app/api/artitude/verification/resend/route.ts`, `app/[lang]/inscription/verification/page.tsx`, `components/registration/VerifyListing.tsx`

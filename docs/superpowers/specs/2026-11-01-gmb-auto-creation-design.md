@@ -143,7 +143,8 @@ Les chemins de la famille Verifications sont à reconfirmer dans la référence 
 La page affiche les méthodes renvoyées par `fetchVerificationOptions` : courrier, appel, SMS ou e-mail. `VETTED_PARTNER` et `OFFLINE_VIDEO` existent aussi et ne sont pas proposées sur la page. Elle est disponible en français et en anglais.
 
 - Si Google propose `AUTO`, le site l'utilise sans rien demander à l'artiste. C'est le cas constaté lors du test réel du 2026-12-09 : c'est le parcours attendu, et la fiche devient publique environ 3 heures plus tard.
-- Si Google ne renvoie aucune méthode utilisable sur la page, l'artiste passe en `NEEDS_REVIEW`, reçoit un message d'attente et l'équipe reçoit une alerte.
+- **Décision du 2026-12-09 :** le parcours est en mode automatique. La page de saisie du code n'est pas développée dans la première version ; elle sera reprise seulement si un cas réel le justifie.
+- Si Google ne renvoie aucune méthode utilisable (autre que `AUTO`), l'artiste passe en `NEEDS_REVIEW`, reçoit un message d'attente et l'équipe reçoit une alerte.
 - Un nouveau code peut être demandé, et un code incorrect affiche un message clair.
 - Le traitement planifié quotidien contrôle `VoiceOfMerchantState` pour les fiches en cours, car Google peut terminer une vérification plus tard.
 
