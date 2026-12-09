@@ -476,6 +476,7 @@
         "verification": {
             "title": "Verify your Google listing",
             "loading": "Loading...",
+            "retry": "Try again",
             "startIntro": "Last step: Google will send a verification code by SMS to {phone}. You will then enter it on this page.",
             "sendButton": "Get the code by SMS",
             "sending": "Sending...",

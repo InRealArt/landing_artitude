@@ -496,6 +496,7 @@
         "verification": {
             "title": "Vérification de votre fiche Google",
             "loading": "Chargement...",
+            "retry": "Réessayer",
             "startIntro": "Dernière étape : Google va envoyer un code de vérification par SMS au {phone}. Vous le saisirez ensuite sur cette page.",
             "sendButton": "Recevoir le code par SMS",
             "sending": "Envoi en cours...",

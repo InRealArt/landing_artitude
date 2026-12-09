@@ -545,7 +545,7 @@ Le verrou dure 5 minutes. Le contrôle du plafond compte les lignes dont `gmbCre
 > **REPRISE EN VERSION MINIMALE (décision du 2026-12-09, tests réels).** Google ne propose plus `AUTO` : le parcours garde `AUTO` s'il est proposé, sinon repli SMS uniquement, sans équipe. L'artiste reçoit un e-mail avec un lien vers une petite page où Google envoie le code par SMS à son téléphone, qu'il saisit ensuite (`lib/registration/verification.ts`, routes `/api/artitude/verification/{state,start,complete}`, page `/[lang]/inscription/verification`). Un rappel unique à 3 jours est envoyé par le balayage. Pas de choix de méthode (`EMAIL`, courrier, appel non gérés), plafond global de 10 opérations par demande sans migration. Les interfaces ci-dessous sont celles du plan d'origine ; l'implémentation réelle est décrite dans `docs/gmb-auto-creation-runbook.md`.
 
 **Files :**
-- Create : `lib/registration/verification.ts`, `app/api/artitude/verification/start/route.ts`, `app/api/artitude/verification/complete/route.ts`, `app/api/artitude/verification/resend/route.ts`, `app/[lang]/inscription/verification/page.tsx`, `components/registration/VerifyListing.tsx`
+- Create : `lib/registration/verification.ts`, `app/api/artitude/verification/start/route.ts`, `app/api/artitude/verification/complete/route.ts`, `app/api/artitude/verification/state/route.ts`, `app/[lang]/inscription/verification/page.tsx`, `components/registration/VerifyListing.tsx`
 - Test : `tests/registration/verification.test.ts`
 - Modify : dictionnaires (`registration.verification`)
 

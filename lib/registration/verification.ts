@@ -168,16 +168,24 @@ export async function submitCode(token: string, pin: string): Promise<{ outcome:
   const operations = await claimOperation(reg)
   if (operations === null) return { outcome: await lostClaim(reg) }
 
+  const rejected = async (): Promise<{ outcome: SubmitOutcome }> => {
+    if (operations >= MAX_VERIFICATION_OPERATIONS) {
+      await escalateTooMany(reg)
+      return { outcome: 'TOO_MANY_ATTEMPTS' }
+    }
+    return { outcome: 'WRONG_CODE' }
+  }
   try {
-    await completeVerification(reg.gmbVerificationName, pin)
+    const { state } = await completeVerification(reg.gmbVerificationName, pin)
+    // Réponse 200 avec un état explicite autre que COMPLETED (ex. FAILED, PENDING) : code non accepté, jamais de bascule.
+    if (state !== undefined && state !== 'COMPLETED') {
+      logFailure('verification code', new Error('not completed'))
+      return await rejected()
+    }
   } catch (err) {
     if (err instanceof GmbApiError && err.status === 400 && !err.retryable && !err.auth) {
       logFailure('verification code', err)
-      if (operations >= MAX_VERIFICATION_OPERATIONS) {
-        await escalateTooMany(reg)
-        return { outcome: 'TOO_MANY_ATTEMPTS' }
-      }
-      return { outcome: 'WRONG_CODE' }
+      return await rejected()
     }
     await reportGoogleFailure(reg, err)
     return { outcome: 'ERROR' }

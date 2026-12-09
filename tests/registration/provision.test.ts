@@ -311,6 +311,21 @@ describe('provisionRegistration', () => {
       expect(h.alertTeam).not.toHaveBeenCalled()
     })
 
+    test('ré-entrée après NEEDS_REVIEW + retry: ancienne vérification effacée, compteur et rappel remis à zéro', async () => {
+      Object.assign(row(), {
+        gmbLocationName: 'locations/123', gmbVerificationName: 'locations/123/verifications/old', verificationAttempts: 10,
+        reminderSentAt: new Date('2026-12-01'), verificationTokenHash: 'old-hash', verificationExpiresAt: null,
+      })
+      h.fetchVerificationOptions.mockResolvedValue([sms])
+      await run()
+      expect(row().status).toBe('AWAITING_VERIFICATION')
+      expect(row().gmbVerificationName).toBeNull()
+      expect(row().verificationAttempts).toBe(0)
+      expect(row().reminderSentAt).toBeNull()
+      expect(row().verificationTokenHash).not.toBe('old-hash')
+      expect(row().verificationExpiresAt).toBeInstanceOf(Date)
+    })
+
     test('échec de l\'e-mail: la demande reste CONFIRMED sans jeton, réessayable le lendemain', async () => {
       h.fetchVerificationOptions.mockResolvedValue([sms])
       h.sendVerificationRequestEmail.mockRejectedValue(new Error('brevo'))

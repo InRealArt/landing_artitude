@@ -1,11 +1,11 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Button from '@/components/ui/Button'
 import type { Dictionary } from '@/lib/dictionaries'
 
 type Texts = Dictionary['registration']['verification']
-type Screen = 'loading' | 'START' | 'ENTER_CODE' | 'SUCCESS' | 'SUCCESS_PUBLISHED' | 'DONE' | 'EXPIRED' | 'INVALID' | 'TOO_MANY' | 'NO_SMS'
+type Screen = 'loading' | 'START' | 'ENTER_CODE' | 'LOAD_ERROR' | 'SUCCESS' | 'SUCCESS_PUBLISHED' | 'DONE' | 'EXPIRED' | 'INVALID' | 'TOO_MANY' | 'NO_SMS'
 type Notice = 'wrongCode' | 'badFormat' | 'resent' | 'error' | null
 
 async function post<T>(url: string, body: Record<string, unknown>): Promise<T | null> {
@@ -23,31 +23,34 @@ export default function VerifyListing({ dict, token, contactEmail }: { dict: Tex
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<Notice>(null)
+  // Garde synchrone : ignore les clics tant qu'une requête est en cours (un double clic enverrait deux SMS).
+  const inFlight = useRef(false)
+
+  const load = useCallback(async () => {
+    const data = await post<{ state: Screen; maskedPhone?: string }>('/api/artitude/verification/state', { token })
+    // Erreur réseau ou 500 : message « réessayez », distinct d'un lien invalide.
+    if (!data) {
+      setScreen('LOAD_ERROR')
+      return
+    }
+    setPhone(data.maskedPhone ?? '')
+    setScreen(data.state)
+  }, [token])
 
   useEffect(() => {
     if (!token) return
-    let cancelled = false
-    void post<{ state: Screen; maskedPhone?: string }>('/api/artitude/verification/state', { token }).then((data) => {
-      if (cancelled) return
-      if (!data) {
-        setNotice('error')
-        setScreen('INVALID')
-        return
-      }
-      setPhone(data.maskedPhone ?? '')
-      setScreen(data.state)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [token])
+    void load()
+  }, [token, load])
 
   const fill = (text: string) => text.replace('{phone}', phone).replace('{email}', contactEmail)
 
   const sendSms = async (resend: boolean) => {
+    if (inFlight.current) return
+    inFlight.current = true
     setBusy(true)
     setNotice(null)
     const data = await post<{ outcome: string }>('/api/artitude/verification/start', { token })
+    inFlight.current = false
     setBusy(false)
     switch (data?.outcome) {
       case 'SENT':
@@ -73,13 +76,16 @@ export default function VerifyListing({ dict, token, contactEmail }: { dict: Tex
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     const pin = code.trim()
+    if (inFlight.current) return
     if (!/^\d{6}$/.test(pin)) {
       setNotice('badFormat')
       return
     }
+    inFlight.current = true
     setBusy(true)
     setNotice(null)
     const data = await post<{ outcome: string; published?: boolean }>('/api/artitude/verification/complete', { token, pin })
+    inFlight.current = false
     setBusy(false)
     setCode('')
     switch (data?.outcome) {
@@ -132,6 +138,13 @@ export default function VerifyListing({ dict, token, contactEmail }: { dict: Tex
       <div className="w-12 h-[1px] bg-current mx-auto mb-8 opacity-60" />
 
       {screen === 'loading' && <p role="status" className="font-sans text-base">{dict.loading}</p>}
+
+      {screen === 'LOAD_ERROR' && (
+        <>
+          <p role="status" className="font-sans text-base mb-8">{dict.error}</p>
+          <Button variant="cta" onClick={() => { setScreen('loading'); void load() }}>{dict.retry}</Button>
+        </>
+      )}
 
       {screen === 'START' && (
         <>

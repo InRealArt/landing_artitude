@@ -162,6 +162,8 @@ export async function prepareVerification(reg: Reg, options: Options = {}): Prom
           verificationExpiresAt: new Date(Date.now() + NEVER_VERIFIED_AFTER_DAYS * DAY_MS),
           verificationAttempts: 0,
           reminderSentAt: null,
+          // Ré-entrée (retry admin) : l'ancienne vérification est périmée, le nouveau lien doit ouvrir l'écran START.
+          gmbVerificationName: null,
           gmbLastError: null,
           gmbNextAttemptAt: null,
         })

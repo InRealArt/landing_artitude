@@ -247,6 +247,13 @@ describe('submitCode', () => {
     expect(JSON.stringify(row())).not.toContain('654321')
   })
 
+  test.each(['FAILED', 'PENDING'])('Google répond 200 avec l’état %s : WRONG_CODE, aucune bascule', async (state) => {
+    h.completeVerification.mockResolvedValue({ state })
+    expect(await submitCode(TOKEN, '123456')).toEqual({ outcome: 'WRONG_CODE' })
+    expect(row().status).toBe('AWAITING_VERIFICATION')
+    expect(row().verificationAttempts).toBe(1)
+  })
+
   test('le mauvais code qui atteint le plafond : TOO_MANY_ATTEMPTS et NEEDS_REVIEW', async () => {
     row().verificationAttempts = 9
     h.completeVerification.mockRejectedValue(wrongPin())
