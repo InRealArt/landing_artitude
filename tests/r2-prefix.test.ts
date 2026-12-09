@@ -1,4 +1,4 @@
-import { beforeEach, expect, test, vi } from 'vitest'
+import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 const send = vi.hoisted(() => vi.fn())
 vi.mock('@aws-sdk/client-s3', () => ({
@@ -77,4 +77,52 @@ test('r2PrefixExists: propage l erreur et refuse un préfixe vide', async () => 
   const { r2PrefixExists } = await import('@/lib/r2-client')
   await expect(r2PrefixExists('a/')).rejects.toThrow('r2 down')
   await expect(r2PrefixExists('')).rejects.toThrow()
+})
+
+describe('deleteR2Keys', () => {
+  const T0 = new Date('2026-12-09T10:00:00Z')
+  const before = new Date(T0.getTime() - 3600_000)
+  const after = new Date(T0.getTime() + 3600_000)
+  const deleted = () =>
+    send.mock.calls.map((c) => c[0]).filter((c) => c.kind === 'delete').flatMap((c) => c.input.Delete.Objects.map((o: { Key: string }) => o.Key))
+
+  test('supprime uniquement les clés enregistrées, non modifiées après notAfter, page par page', async () => {
+    send
+      .mockResolvedValueOnce({
+        Contents: [
+          { Key: 'p/a.jpg', LastModified: before },
+          { Key: 'p/rewritten.jpg', LastModified: after },
+          { Key: 'p/unrecorded.jpg', LastModified: before },
+        ],
+        IsTruncated: true, NextContinuationToken: 'n',
+      })
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({ Contents: [{ Key: 'p/b.jpg', LastModified: before }, { Key: 'p/nodate.jpg' }], IsTruncated: false })
+      .mockResolvedValueOnce({})
+    const { deleteR2Keys } = await import('@/lib/r2-client')
+    await deleteR2Keys('p/', new Set(['p/a.jpg', 'p/rewritten.jpg', 'p/b.jpg', 'p/nodate.jpg']), T0)
+    expect(deleted()).toEqual(['p/a.jpg', 'p/b.jpg'])
+    expect(send.mock.calls[2][0].input.ContinuationToken).toBe('n')
+  })
+
+  test('aucun candidat: aucun DeleteObjects', async () => {
+    send.mockResolvedValueOnce({ Contents: [{ Key: 'p/x.jpg', LastModified: before }], IsTruncated: false })
+    const { deleteR2Keys } = await import('@/lib/r2-client')
+    await deleteR2Keys('p/', new Set(['p/other.jpg']), T0)
+    expect(deleted()).toEqual([])
+  })
+
+  test('DeleteObjects renvoie des Errors: lève', async () => {
+    send
+      .mockResolvedValueOnce({ Contents: [{ Key: 'p/a.jpg', LastModified: before }], IsTruncated: false })
+      .mockResolvedValueOnce({ Errors: [{ Key: 'p/a.jpg', Code: 'AccessDenied' }] })
+    const { deleteR2Keys } = await import('@/lib/r2-client')
+    await expect(deleteR2Keys('p/', new Set(['p/a.jpg']), T0)).rejects.toThrow(/1/)
+  })
+
+  test('refuse un préfixe vide', async () => {
+    const { deleteR2Keys } = await import('@/lib/r2-client')
+    await expect(deleteR2Keys('', new Set(['a']), T0)).rejects.toThrow()
+    expect(send).not.toHaveBeenCalled()
+  })
 })

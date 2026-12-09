@@ -46,6 +46,32 @@ export async function r2PrefixExists(prefix: string): Promise<boolean> {
   return (page.Contents ?? []).length > 0
 }
 
+/**
+ * Supprime, sous le préfixe, UNIQUEMENT les objets dont la clé est dans `keys` ET dont LastModified n'est pas
+ * postérieur à `notAfter` (un objet sans date est conservé). Un fichier réécrit depuis (autre flux, administrateur)
+ * ou absent de la liste n'est jamais touché. Lève si DeleteObjects renvoie des erreurs.
+ */
+export async function deleteR2Keys(prefix: string, keys: Iterable<string>, notAfter: Date): Promise<void> {
+  if (!prefix.trim()) throw new Error('deleteR2Keys: préfixe vide refusé')
+  const wanted = new Set(keys)
+  let continuationToken: string | undefined
+  do {
+    const page = await r2.send(
+      new ListObjectsV2Command({ Bucket: R2_BUCKET_NAME, Prefix: prefix, ContinuationToken: continuationToken })
+    )
+    const toDelete = (page.Contents ?? []).flatMap((o) =>
+      o.Key && wanted.has(o.Key) && o.LastModified && o.LastModified.getTime() <= notAfter.getTime() ? [{ Key: o.Key }] : []
+    )
+    if (toDelete.length > 0) {
+      const result = await r2.send(new DeleteObjectsCommand({ Bucket: R2_BUCKET_NAME, Delete: { Objects: toDelete, Quiet: true } }))
+      if (result?.Errors && result.Errors.length > 0) {
+        throw new Error(`deleteR2Keys: ${result.Errors.length} objet(s) non supprimé(s)`)
+      }
+    }
+    continuationToken = page.IsTruncated ? page.NextContinuationToken : undefined
+  } while (continuationToken)
+}
+
 /** Supprime tous les objets dont la clé commence par le préfixe (ex. `ARTITUDE/Nom/`). */
 export async function deleteR2Prefix(prefix: string): Promise<void> {
   if (!prefix.trim()) throw new Error('deleteR2Prefix: préfixe vide refusé')

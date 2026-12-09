@@ -18,11 +18,11 @@ describe('toTitleCase (identique à la route historique)', () => {
 })
 
 describe('sanitizeFolderName', () => {
-  test('retire / \\ et caractères de contrôle, réduit les espaces', () => {
-    expect(sanitizeFolderName('A/B\\C\x00\x1f  D \n E')).toBe('ABC D E')
+  test('retire / \\ et caractères de contrôle, sans toucher aux espaces', () => {
+    expect(sanitizeFolderName('A/B\\C\x00\x1f  D \n E')).toBe('ABC  D  E')
   })
   test('vide', () => {
-    expect(sanitizeFolderName(' / \\ ')).toBe('')
+    expect(sanitizeFolderName('/\\')).toBe('')
   })
 })
 
@@ -43,6 +43,19 @@ describe('chooseR2Folder', () => {
   })
   test('nom vide après nettoyage: repli sur publicId', async () => {
     expect(await chooseR2Folder(PID, '///', '\\', none)).toBe(PID)
+  })
+  test('même dossier que la fonction historique (& et point final: espaces conservés tels quels)', async () => {
+    // Copie verbatim de toTitleCase de app/api/gmb/create-location/route.ts
+    const legacy = (name: string) =>
+      name.trim().split(/\s+/).map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ').replace(/[^\p{L}\p{N} -]/gu, '')
+    for (const [first, last] of [['jean &', 'marie'], ['jean', 'dupont .'], ['élodie', 'o\'brien-martin']]) {
+      const legacyFolder = legacy(`${first} ${last}`)
+      const asked: string[] = []
+      const folder = await chooseR2Folder(PID, first, last, async (p) => { asked.push(p); return false })
+      expect(folder).toBe(legacyFolder)
+      expect(asked[0]).toBe(`ARTITUDE/${legacyFolder}/`)
+    }
+    expect(legacy('jean & marie')).toBe('Jean  Marie')
   })
   test('erreur R2 propagée', async () => {
     await expect(chooseR2Folder(PID, 'a', 'b', async () => { throw new Error('r2') })).rejects.toThrow('r2')

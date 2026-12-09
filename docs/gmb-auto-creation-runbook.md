@@ -4,13 +4,13 @@ Spécification : `docs/superpowers/specs/2026-11-01-gmb-auto-creation-design.md`
 
 ## Stockage des photos (R2)
 
-Les photos suivent la convention historique : `ARTITUDE/<Prénom Nom>/<cover/main|exterior/1|…>.<ext>` et `artists/<Prénom Nom>/<Prénom Nom>.webp`, avec le nom complet en casse titre (accents conservés). Avant tout envoi, le site vérifie que ni `ARTITUDE/<Prénom Nom>/` ni `artists/<Prénom Nom>/` ne contient déjà d'objet ; sinon le dossier devient `<Prénom Nom> (xxxx)` (4 premiers caractères du `publicId`), puis `<Prénom Nom> (xxxxxxxx)` (8 caractères) en cas de nouvelle collision. Un artiste existant ou un homonyme n'est donc jamais écrasé. Le dossier retenu est mémorisé dans `photoUrls.r2Folder` et sert au nettoyage et à la purge des 30 jours.
+Les photos suivent la convention historique : `ARTITUDE/<Prénom Nom>/<cover/main|exterior/1|…>.<ext>` et `artists/<Prénom Nom>/<Prénom Nom>.webp`, avec le nom complet en casse titre (accents conservés). Avant tout envoi, le site vérifie que ni `ARTITUDE/<Prénom Nom>/` ni `artists/<Prénom Nom>/` ne contient déjà d'objet ; sinon le dossier devient `<Prénom Nom> (xxxx)` (4 premiers caractères du `publicId`), puis `<Prénom Nom> (xxxxxxxx)` (8 caractères) en cas de nouvelle collision. Un artiste existant ou un homonyme n'est donc jamais écrasé. Le dossier retenu est mémorisé dans `photoUrls.r2Folder` et sert au nettoyage et à la purge des 30 jours. La purge supprime uniquement les fichiers enregistrés pour la demande qui n'ont pas été modifiés depuis sa création (un fichier réécrit depuis ou inconnu de la demande est conservé) ; si une autre inscription partage le même dossier, rien n'est supprimé et l'alerte `R2_PURGE_SKIPPED` demande une vérification manuelle.
 
 ## Fonctionnement en bref
 
 La vérification est entièrement automatique. Google propose la méthode `AUTO` ; le site l'appelle (`verifyLocation`) juste après la création de la fiche. La fiche devient publique environ 3 heures plus tard (`hasVoiceOfMerchant`). Le traitement quotidien (cron Vercel `0 6 * * *`, route `/api/cron/registrations`) passe alors l'inscription en `VERIFIED` et écrit l'URL Maps dans `ArtitudeArtist.googleBusinessProfileUrl`. Il n'y a ni page de vérification pour l'artiste, ni saisie de code, ni e-mail de rappel. Si Google ne propose pas `AUTO`, l'inscription passe en `NEEDS_REVIEW` avec une alerte.
 
-Le même traitement quotidien relance les créations en échec (une fois par jour pendant 7 jours), purge les inscriptions non confirmées après 30 jours (données et photos R2, dossier `photoUrls.r2Folder`), signale le plafond de 50 créations par 24 h et escalade les fiches jamais publiées au bout de 60 jours. La route répond `{ skipped: true }` quand le drapeau est désactivé.
+Le même traitement quotidien relance les créations en échec (une fois par jour pendant 7 jours), purge les inscriptions non confirmées après 30 jours (données et photos R2 enregistrées pour la demande, non modifiées depuis sa création), signale le plafond de 50 créations par 24 h et escalade les fiches jamais publiées au bout de 60 jours. La route répond `{ skipped: true }` quand le drapeau est désactivé.
 
 ## Cycle de vie des statuts
 
@@ -68,6 +68,7 @@ pnpm registration:admin reject <id> <motif>
 | `GOOGLE_AUTH` | Jeton OAuth Google refusé (`invalid_grant`, client révoqué). Une alerte par passage ; aucune demande n'est déplacée, aucun compteur n'avance. | Renouveler `GOOGLE_REFRESH_TOKEN` (et redéployer). Les demandes repartent seules au passage suivant. Pas de commande. |
 | `DAILY_CAP` | 50 créations atteintes sur 24 h, des demandes attendent. | Information : la demande reste `CONFIRMED` et repart d'elle-même au passage suivant. Vérifier l'absence d'abus. Pas de commande. |
 | `PHOTO_REJECTED` | Photos refusées par Google après publication (liste des URL dans l'alerte). | L'inscription est déjà `VERIFIED`. Ajouter les photos à la main dans l'interface Google. Pas de commande. |
+| `R2_PURGE_SKIPPED` | La purge à 30 jours a trouvé une autre inscription avec le même dossier R2 (soumissions simultanées du même nom). | Aucune photo supprimée ; la ligne périmée est supprimée. Vérifier le dossier dans R2 et supprimer à la main ce qui est en trop. Pas de commande. |
 
 ## Restitution et retrait d'une fiche
 
@@ -92,6 +93,7 @@ Procédure manuelle, depuis l'interface Google Business Profile : l'artiste écr
 - La commande `registration:admin retry` doit afficher le statut final (aujourd'hui elle affiche seulement « Relance effectuée. »). En attendant, relancer `list` pour voir le résultat.
 - Renseigner `NEXT_PUBLIC_TURNSTILE_SITE_KEY` quand le drapeau est activé : sans clé, le script Turnstile n'est pas chargé et les soumissions sont refusées.
 - Un doublon peut apparaître chez Google si une création expire côté site alors que Google l'a bien traitée : supprimer la fiche en trop dans l'interface Google.
+- Deux soumissions simultanées avec le même nom peuvent partager un même dossier R2 (risque accepté ; la purge est alors ignorée et l'alerte `R2_PURGE_SKIPPED` part).
 
 ## Recette réelle avant activation (à faire par un humain)
 

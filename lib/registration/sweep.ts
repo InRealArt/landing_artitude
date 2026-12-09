@@ -1,9 +1,9 @@
 import { prisma } from '@/lib/prisma'
 import { GmbApiError } from '@/lib/gmb/api'
-import { deleteR2Prefix } from '@/lib/r2-client'
+import { deleteR2Keys } from '@/lib/r2-client'
 import { DAILY_CREATION_CAP, NEVER_VERIFIED_AFTER_DAYS, PURGE_AFTER_DAYS, RETRY_WINDOW_DAYS } from './config'
 import { alertTeam, sendPendingReviewEmail, type AlertKind } from './notify'
-import { artistPrefix, photoPrefix, r2FolderOf } from './r2-folder'
+import { artistPrefix, photoPrefix, purgeNotAfter, r2FolderOf, recordedR2Keys } from './r2-folder'
 import { finalizeIfVerified, provisionRegistration } from './provision'
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -138,11 +138,22 @@ async function purgePending(now: Date, report: SweepReport): Promise<void> {
   for (const reg of regs) {
     await guarded(report, 'purge', async () => {
       // Photos d'abord : si R2 échoue, la ligne reste et la suppression est retentée au prochain passage.
-      // Invariant (voir chooseR2Folder) : r2Folder a été choisi vide pour cette seule demande, on peut donc le purger
-      // sans toucher aux photos d'un autre artiste ni d'un homonyme. Anciennes lignes : dossier = publicId.
+      // Le dossier a été vide à la création mais a pu être réutilisé depuis (même nom, autre flux, administrateur) :
+      // on ne supprime donc que les fichiers enregistrés pour cette demande et non modifiés depuis sa création.
+      // Anciennes lignes sans r2Folder : dossier = publicId.
       const folder = r2FolderOf(reg.photoUrls) ?? reg.publicId
-      await deleteR2Prefix(photoPrefix(folder))
-      await deleteR2Prefix(artistPrefix(folder))
+      const shared = await prisma.artitudeRegistration.count({
+        where: { id: { not: reg.id }, photoUrls: { path: ['r2Folder'], equals: folder } },
+      })
+      if (shared > 0) {
+        // Une autre inscription a le même dossier (course à la soumission) : rien n'est supprimé côté R2.
+        await safeAlert('R2_PURGE_SKIPPED', reg, `Le dossier R2 « ${folder} » est partagé avec une autre inscription : photos non supprimées, à vérifier à la main.`)
+      } else {
+        const keys = recordedR2Keys(reg.photoUrls, reg.artistImageUrl)
+        const notAfter = purgeNotAfter(reg.createdAt)
+        await deleteR2Keys(photoPrefix(folder), keys, notAfter)
+        await deleteR2Keys(artistPrefix(folder), keys, notAfter)
+      }
       const res = await prisma.artitudeRegistration.deleteMany({ where: { id: reg.id, status: 'PENDING_CONFIRMATION' } })
       if (res.count > 0) report.purged++
     })

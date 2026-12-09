@@ -20,6 +20,7 @@ export type AlertKind =
   | 'PHOTO_REJECTED'
   | 'GOOGLE_REJECTED'
   | 'GOOGLE_AUTH'
+  | 'R2_PURGE_SKIPPED'
 
 /** Champs de l'inscription (ArtitudeRegistration) utilisés par les e-mails. */
 export type RegistrationForNotify = {
@@ -51,6 +52,7 @@ const ALERT_LABELS: Record<AlertKind, string> = {
   NEVER_VERIFIED: 'Fiche jamais vérifiée ni publiée',
   PHOTO_REJECTED: 'Photo refusée par Google',
   GOOGLE_REJECTED: 'Fiche refusée par Google',
+  R2_PURGE_SKIPPED: 'Purge R2 ignorée : dossier de photos partagé avec une autre inscription',
   GOOGLE_AUTH: 'Authentification Google refusée (jeton OAuth) : aucune fiche ne peut être créée',
 }
 

@@ -6,6 +6,7 @@ const h = vi.hoisted(() => {
   const cond = (value: any, c: any): boolean => {
     if (c === null) return value == null
     if (c instanceof Date || typeof c !== 'object') return time(value) === time(c)
+    if ('path' in c) return (c.path as string[]).reduce((v: any, k) => v?.[k], value) === c.equals
     if ('in' in c) return c.in.includes(value)
     if ('not' in c) return !cond(value, c.not)
     return (
@@ -36,12 +37,12 @@ const h = vi.hoisted(() => {
   return {
     rows, prismaMock,
     provisionRegistration: vi.fn(), finalizeIfVerified: vi.fn(),
-    deleteR2Prefix: vi.fn(), alertTeam: vi.fn(), sendPendingReviewEmail: vi.fn(),
+    deleteR2Keys: vi.fn(), alertTeam: vi.fn(), sendPendingReviewEmail: vi.fn(),
   }
 })
 
 vi.mock('@/lib/prisma', () => ({ prisma: h.prismaMock }))
-vi.mock('@/lib/r2-client', () => ({ deleteR2Prefix: h.deleteR2Prefix }))
+vi.mock('@/lib/r2-client', () => ({ deleteR2Keys: h.deleteR2Keys }))
 vi.mock('@/lib/registration/provision', () => ({
   provisionRegistration: h.provisionRegistration, finalizeIfVerified: h.finalizeIfVerified,
 }))
@@ -73,9 +74,10 @@ beforeEach(() => {
   vi.setSystemTime(NOW)
   vi.stubEnv('GMB_AUTO_CREATION_ENABLED', 'true')
   vi.stubEnv('CRON_SECRET', 'topsecret')
+  vi.stubEnv('R2_PUBLIC_URL', 'https://r2.test')
   h.provisionRegistration.mockResolvedValue(undefined)
   h.finalizeIfVerified.mockResolvedValue(false)
-  h.deleteR2Prefix.mockResolvedValue(undefined)
+  h.deleteR2Keys.mockResolvedValue(undefined)
   h.alertTeam.mockResolvedValue(undefined)
   h.sendPendingReviewEmail.mockResolvedValue(undefined)
   vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -156,15 +158,15 @@ describe('runDailySweep', () => {
     const r = reg({ status: 'PENDING_CONFIRMATION', createdAt: daysAgo(30), confirmedAt: null })
     const report = await runDailySweep(NOW)
     expect(h.rows).toHaveLength(0)
-    expect(h.deleteR2Prefix).toHaveBeenCalledWith('ARTITUDE/' + r.publicId + '/')
-    expect(h.deleteR2Prefix).toHaveBeenCalledWith('artists/' + r.publicId + '/')
+    expect(h.deleteR2Keys).toHaveBeenCalledWith('ARTITUDE/' + r.publicId + '/', expect.any(Set), expect.any(Date))
+    expect(h.deleteR2Keys).toHaveBeenCalledWith('artists/' + r.publicId + '/', expect.any(Set), expect.any(Date))
     expect(report.purged).toBe(1)
   })
 
   test('purge: supprime le dossier r2Folder de photoUrls', async () => {
     reg({ status: 'PENDING_CONFIRMATION', createdAt: daysAgo(30), confirmedAt: null, photoUrls: { r2Folder: 'Jean Dupont' } })
     await runDailySweep(NOW)
-    expect(h.deleteR2Prefix.mock.calls.map((c) => c[0])).toEqual(['ARTITUDE/Jean Dupont/', 'artists/Jean Dupont/'])
+    expect(h.deleteR2Keys.mock.calls.map((c) => c[0])).toEqual(['ARTITUDE/Jean Dupont/', 'artists/Jean Dupont/'])
   })
 
   test('purge: deux demandes de même nom (la seconde suffixée), chacune ne supprime que son propre dossier', async () => {
@@ -172,22 +174,54 @@ describe('runDailySweep', () => {
     reg({ status: 'PENDING_CONFIRMATION', createdAt: daysAgo(40), confirmedAt: null, photoUrls: { r2Folder: 'Jean Dupont' } })
     reg({ status: 'PENDING_CONFIRMATION', createdAt: daysAgo(5), confirmedAt: null, confirmationExpiresAt: daysAgo(-2), photoUrls: { r2Folder: 'Jean Dupont (abcd)' } })
     await runDailySweep(NOW)
-    const calls = h.deleteR2Prefix.mock.calls.map((c) => c[0])
+    const calls = h.deleteR2Keys.mock.calls.map((c) => c[0])
     expect(calls).toEqual(['ARTITUDE/Jean Dupont/', 'artists/Jean Dupont/'])
     expect(calls.some((c) => String(c).includes('(abcd)'))).toBe(false)
     expect(h.rows).toHaveLength(1)
+  })
+
+  test('purge: seuls les fichiers enregistrés (URL décodées) et antérieurs à createdAt + 10 min sont visés', async () => {
+    const r = reg({
+      status: 'PENDING_CONFIRMATION', createdAt: daysAgo(30), confirmedAt: null,
+      photoUrls: {
+        r2Folder: 'Jean Dupont', cover: 'https://r2.test/ARTITUDE/Jean Dupont/cover/main.jpg',
+        exterior: ['https://r2.test/ARTITUDE/Jean%20Dupont/exterior/1.png'], interior: [], owner: 'https://r2.test/ARTITUDE/Jean Dupont/owner/main.jpg', artworks: [],
+      },
+      artistImageUrl: 'https://r2.test/artists/Jean Dupont/Jean Dupont.webp',
+    })
+    await runDailySweep(NOW)
+    const [photoCall, artistCall] = h.deleteR2Keys.mock.calls
+    expect(photoCall[0]).toBe('ARTITUDE/Jean Dupont/')
+    expect(artistCall[0]).toBe('artists/Jean Dupont/')
+    for (const call of [photoCall, artistCall]) {
+      expect(call[1]).toBeInstanceOf(Set)
+      expect(call[2]).toEqual(new Date(r.createdAt.getTime() + 10 * 60_000))
+    }
+    expect([...photoCall[1]]).toEqual(expect.arrayContaining([
+      'ARTITUDE/Jean Dupont/cover/main.jpg', 'ARTITUDE/Jean Dupont/exterior/1.png', 'ARTITUDE/Jean Dupont/owner/main.jpg', 'artists/Jean Dupont/Jean Dupont.webp',
+    ]))
+  })
+
+  test('purge: dossier partagé avec une autre demande: aucune suppression R2, alerte, ligne supprimée', async () => {
+    const old = reg({ status: 'PENDING_CONFIRMATION', createdAt: daysAgo(40), confirmedAt: null, photoUrls: { r2Folder: 'Jean Dupont' } })
+    const other = reg({ status: 'CONFIRMED', createdAt: daysAgo(3), photoUrls: { r2Folder: 'Jean Dupont' } })
+    const report = await runDailySweep(NOW)
+    expect(h.deleteR2Keys).not.toHaveBeenCalled()
+    expect(h.alertTeam).toHaveBeenCalledWith('R2_PURGE_SKIPPED', expect.objectContaining({ id: old.id }), expect.stringContaining('Jean Dupont'))
+    expect(h.rows).toEqual([other])
+    expect(report.purged).toBe(1)
   })
 
   test('PENDING_CONFIRMATION depuis 29 jours: conservé', async () => {
     reg({ status: 'PENDING_CONFIRMATION', createdAt: daysAgo(29), confirmedAt: null })
     await runDailySweep(NOW)
     expect(h.rows).toHaveLength(1)
-    expect(h.deleteR2Prefix).not.toHaveBeenCalled()
+    expect(h.deleteR2Keys).not.toHaveBeenCalled()
   })
 
   test('échec R2: la ligne est conservée pour un nouvel essai', async () => {
     reg({ status: 'PENDING_CONFIRMATION', createdAt: daysAgo(31), confirmedAt: null })
-    h.deleteR2Prefix.mockRejectedValue(new Error('boom a@b.c'))
+    h.deleteR2Keys.mockRejectedValue(new Error('boom a@b.c'))
     await runDailySweep(NOW)
     expect(h.rows).toHaveLength(1)
     expect(JSON.stringify((console.error as any).mock.calls)).not.toContain('a@b.c')
@@ -263,7 +297,7 @@ describe('runDailySweep', () => {
     reg({ status: 'VERIFICATION_IN_PROGRESS', gmbLocationName: 'l/1', gmbCreatedAt: daysAgo(3) })
     reg({ gmbNextAttemptAt: daysAgo(0) })
     const order: string[] = []
-    h.deleteR2Prefix.mockImplementation(async () => { order.push('purge') })
+    h.deleteR2Keys.mockImplementation(async () => { order.push('purge') })
     h.finalizeIfVerified.mockImplementation(async () => { order.push('verify'); return false })
     h.provisionRegistration.mockImplementation(async () => { order.push('retry') })
     await runDailySweep(NOW)
@@ -386,7 +420,7 @@ describe('correctifs de la revue finale', () => {
     reg({ status: 'PENDING_CONFIRMATION', createdAt: daysAgo(40), confirmedAt: null, confirmationExpiresAt: new Date(NOW.getTime() + 3 * 24 * 3600_000) })
     const report = await runDailySweep(NOW)
     expect(h.rows).toHaveLength(1)
-    expect(h.deleteR2Prefix).not.toHaveBeenCalled()
+    expect(h.deleteR2Keys).not.toHaveBeenCalled()
     expect(report.purged).toBe(0)
   })
 
