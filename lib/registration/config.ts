@@ -5,6 +5,10 @@ export const RETRY_WINDOW_DAYS = 7
 /** Délai maximal entre la demande de vérification Google et la publication de la fiche. */
 export const NEVER_VERIFIED_AFTER_DAYS = 60
 export const RESEND_MIN_INTERVAL_MINUTES = 10
+/** Plafond global d'opérations de vérification par SMS (envois de SMS + codes faux) par demande. */
+export const MAX_VERIFICATION_OPERATIONS = 10
+/** Un seul rappel si aucun SMS n'a été demandé au bout de ce délai. */
+export const VERIFICATION_REMINDER_AFTER_DAYS = 3
 
 export function isAutoCreationEnabled(): boolean {
   return process.env.GMB_AUTO_CREATION_ENABLED === 'true'

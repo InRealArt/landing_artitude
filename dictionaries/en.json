@@ -433,6 +433,14 @@
                 "ignore": "If you did not make this request, simply ignore this message.",
                 "signature": "The Artitude team"
             },
+            "verificationRequest": {
+                "subject": "Last step: get a code by SMS",
+                "greeting": "Hello {firstName},",
+                "intro": "The Google listing for your studio \"{businessName}\" has been created. Last step: Google needs to verify your phone number by SMS. Click the button below, then enter the code you receive.",
+                "button": "Get my code",
+                "ignore": "If you did not make this request, simply ignore this message.",
+                "signature": "The Artitude team"
+            },
             "verified": {
                 "subject": "Your Google listing is live",
                 "greeting": "Hello {firstName},",
@@ -463,6 +471,29 @@
             "emailLabel": "E-mail address",
             "resend": "Send me a new link",
             "resendSent": "If a pending registration exists for this address, a new confirmation link has just been sent.",
+            "error": "Something went wrong. Please try again in a few moments."
+        },
+        "verification": {
+            "title": "Verify your Google listing",
+            "loading": "Loading...",
+            "startIntro": "Last step: Google will send a verification code by SMS to {phone}. You will then enter it on this page.",
+            "sendButton": "Get the code by SMS",
+            "sending": "Sending...",
+            "enterIntro": "An SMS with a 6-digit code has been sent to {phone}. Enter it below.",
+            "codeLabel": "6-digit code",
+            "submit": "Confirm",
+            "submitting": "Verifying...",
+            "resend": "Send the SMS again",
+            "resent": "A new SMS has been sent.",
+            "wrongCode": "This code is not correct. Check the SMS and try again.",
+            "badFormat": "The code is exactly 6 digits.",
+            "success": "Thank you, your number is verified. Your listing will be publicly visible on Google Maps within a few hours. There is nothing else to do.",
+            "successPublished": "Thank you, your listing is verified and already live on Google Maps. There is nothing else to do.",
+            "done": "This verification is already complete. Your listing will be published shortly; there is nothing else to do.",
+            "expired": "This link has expired. Contact us at {email} and we will help you.",
+            "invalid": "This link is not valid. If you think this is a mistake, contact us at {email}.",
+            "tooMany": "Too many attempts: our team will take over and get back to you by e-mail. You can also write to us at {email}.",
+            "noSms": "Google does not offer SMS verification for this listing: our team will contact you by e-mail. You can also write to us at {email}.",
             "error": "Something went wrong. Please try again in a few moments."
         }
     }

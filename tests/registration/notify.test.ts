@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 vi.mock('@/lib/gmb-excel', () => ({ generateGmbExcel: vi.fn(async () => Buffer.from('xlsx')) }))
 
 import {
-  alertTeam, sendConfirmationEmail, sendPendingReviewEmail, sendVerifiedEmail, type AlertKind,
+  alertTeam, sendConfirmationEmail, sendPendingReviewEmail, sendVerificationRequestEmail, sendVerifiedEmail, type AlertKind,
 } from '@/lib/registration/notify'
 
 const fetchMock = vi.fn()
@@ -178,6 +178,42 @@ describe('modèles Brevo optionnels', () => {
       MAPS_URL: 'https://maps.google.com/?cid=1',
       CONTACT_EMAIL: 'contact@inrealart.com',
     })
+  })
+
+  test.each([
+    ['fr', 'BREVO_TEMPLATE_VERIFICATION_FR'],
+    ['en', 'BREVO_TEMPLATE_VERIFICATION_EN'],
+  ])('demande de vérification (%s) : templateId + params', async (language, envName) => {
+    vi.stubEnv(envName, '9')
+    vi.stubEnv('LISTING_CONTACT_EMAIL', 'contact@inrealart.com')
+    await sendVerificationRequestEmail(reg({ language }), 'tok en/+=')
+    const body = lastBody()
+    expect(body.templateId).toBe(9)
+    expect(body.htmlContent).toBeUndefined()
+    expect(body.params).toEqual({
+      FIRST_NAME: 'Ada',
+      BUSINESS_NAME: 'Atelier <b>Ada</b>',
+      VERIFY_URL: `https://artitude.test/${language}/inscription/verification?token=tok%20en%2F%2B%3D`,
+      CONTACT_EMAIL: 'contact@inrealart.com',
+    })
+  })
+
+  test.each([['fr', 'Recevoir mon code'], ['en', 'Get my code']])('demande de vérification (%s) sans modèle : HTML en ligne échappé', async (language, button) => {
+    await sendVerificationRequestEmail(reg({ language }), 'tok')
+    const body = lastBody()
+    expect(body.templateId).toBeUndefined()
+    expect(body.htmlContent).toContain(`https://artitude.test/${language}/inscription/verification?token=tok`)
+    expect(body.htmlContent).toContain(button)
+    expect(body.htmlContent).not.toContain('<b>Ada</b>')
+    expect(body.to[0].email).toBe('ada@example.com')
+  })
+
+  test('demande de vérification : modèle d’une autre langue ignoré, sans URL du site : erreur', async () => {
+    vi.stubEnv('BREVO_TEMPLATE_VERIFICATION_EN', '9')
+    await sendVerificationRequestEmail(reg({ language: 'fr' }), 'tok')
+    expect(lastBody().templateId).toBeUndefined()
+    vi.stubEnv('NEXT_PUBLIC_SITE_URL', '')
+    await expect(sendVerificationRequestEmail(reg(), 'tok')).rejects.toThrow(/NEXT_PUBLIC_SITE_URL/)
   })
 
   test('seule la variable de la langue de l’artiste s’applique', async () => {

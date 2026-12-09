@@ -201,6 +201,12 @@ export async function verifyLocation(
   return { name: data.verification?.name ?? '', state: data.verification?.state }
 }
 
+/** Saisie du code reçu par l'artiste ; verificationName est le nom renvoyé par verifyLocation. Le code n'est jamais journalisé. */
+export async function completeVerification(verificationName: string, pin: string): Promise<{ state?: string }> {
+  const data = await post<{ verification?: { state?: string } }>(`${VERIFICATION_API}/${verificationName}:complete`, { pin })
+  return { state: data.verification?.state }
+}
+
 export async function hasVoiceOfMerchant(locationName: string): Promise<boolean> {
   const data = await call<{ hasVoiceOfMerchant?: boolean }>(`${VERIFICATION_API}/${locationName}/VoiceOfMerchantState`)
   return data.hasVoiceOfMerchant === true

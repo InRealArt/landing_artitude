@@ -453,6 +453,14 @@
                 "ignore": "Si vous n'êtes pas à l'origine de cette demande, ignorez simplement ce message.",
                 "signature": "L'équipe Artitude"
             },
+            "verificationRequest": {
+                "subject": "Dernière étape : recevez un code par SMS",
+                "greeting": "Bonjour {firstName},",
+                "intro": "La fiche Google de votre atelier « {businessName} » est créée. Dernière étape : Google doit vérifier votre numéro de téléphone par SMS. Cliquez sur le bouton ci-dessous, puis saisissez le code reçu.",
+                "button": "Recevoir mon code",
+                "ignore": "Si vous n'êtes pas à l'origine de cette demande, ignorez simplement ce message.",
+                "signature": "L'équipe Artitude"
+            },
             "verified": {
                 "subject": "Votre fiche Google est en ligne",
                 "greeting": "Bonjour {firstName},",
@@ -483,6 +491,29 @@
             "emailLabel": "Adresse e-mail",
             "resend": "Recevoir un nouveau lien",
             "resendSent": "Si une inscription en attente existe pour cette adresse, un nouveau lien de confirmation vient de vous être envoyé.",
+            "error": "Une erreur est survenue. Veuillez réessayer dans quelques instants."
+        },
+        "verification": {
+            "title": "Vérification de votre fiche Google",
+            "loading": "Chargement...",
+            "startIntro": "Dernière étape : Google va envoyer un code de vérification par SMS au {phone}. Vous le saisirez ensuite sur cette page.",
+            "sendButton": "Recevoir le code par SMS",
+            "sending": "Envoi en cours...",
+            "enterIntro": "Un SMS contenant un code à 6 chiffres a été envoyé au {phone}. Saisissez-le ci-dessous.",
+            "codeLabel": "Code à 6 chiffres",
+            "submit": "Valider",
+            "submitting": "Vérification...",
+            "resend": "Renvoyer un SMS",
+            "resent": "Un nouveau SMS a été envoyé.",
+            "wrongCode": "Ce code n'est pas correct. Vérifiez le SMS et réessayez.",
+            "badFormat": "Le code comporte exactement 6 chiffres.",
+            "success": "Merci, votre numéro est vérifié. Votre fiche sera visible publiquement sur Google Maps d'ici quelques heures. Vous n'avez rien d'autre à faire.",
+            "successPublished": "Merci, votre fiche est vérifiée et déjà publiée sur Google Maps. Vous n'avez rien d'autre à faire.",
+            "done": "Cette vérification est déjà terminée. Votre fiche sera publiée prochainement ; vous n'avez rien d'autre à faire.",
+            "expired": "Ce lien a expiré. Contactez-nous à {email}, nous vous aiderons.",
+            "invalid": "Ce lien n'est pas valide. Si vous pensez qu'il s'agit d'une erreur, contactez-nous à {email}.",
+            "tooMany": "Trop de tentatives : notre équipe prend le relais et reviendra vers vous par e-mail. Vous pouvez aussi nous écrire à {email}.",
+            "noSms": "Google ne propose pas l'envoi de SMS pour cette fiche : notre équipe vous contactera par e-mail. Vous pouvez aussi nous écrire à {email}.",
             "error": "Une erreur est survenue. Veuillez réessayer dans quelques instants."
         }
     }

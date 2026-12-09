@@ -21,6 +21,7 @@ export type AlertKind =
   | 'GOOGLE_REJECTED'
   | 'GOOGLE_AUTH'
   | 'R2_PURGE_SKIPPED'
+  | 'VERIFICATION_ATTEMPTS_EXCEEDED'
 
 /** Champs de l'inscription (ArtitudeRegistration) utilisés par les e-mails. */
 export type RegistrationForNotify = {
@@ -53,6 +54,7 @@ const ALERT_LABELS: Record<AlertKind, string> = {
   PHOTO_REJECTED: 'Photo refusée par Google',
   GOOGLE_REJECTED: 'Fiche refusée par Google',
   R2_PURGE_SKIPPED: 'Purge R2 ignorée : dossier de photos partagé avec une autre inscription',
+  VERIFICATION_ATTEMPTS_EXCEEDED: 'Vérification par SMS : trop de tentatives (envois ou codes faux)',
   GOOGLE_AUTH: 'Authentification Google refusée (jeton OAuth) : aucune fiche ne peut être créée',
 }
 
@@ -131,6 +133,38 @@ export async function sendConfirmationEmail(reg: RegistrationForNotify, token: s
       `<p>${fill(t.confirmation.expiry, v)}</p>`,
       `<p>${escapeHtml(t.confirmation.ignore)}</p>`,
       `<p>${escapeHtml(t.confirmation.signature)}</p>`,
+    ]),
+  )
+}
+
+/** Lien vers la page où l'artiste demande puis saisit le code SMS de Google. */
+export async function sendVerificationRequestEmail(reg: RegistrationForNotify, token: string): Promise<void> {
+  const base = siteUrl()
+  if (!base) throw new Error('NEXT_PUBLIC_SITE_URL not configured: cannot build the verification link')
+  const { lang, t } = textsFor(reg.language)
+  const link = `${base}/${lang}/inscription/verification?token=${encodeURIComponent(token)}`
+  const contactEmail = process.env.LISTING_CONTACT_EMAIL || DEFAULT_TEAM_EMAIL
+  const templateId = templateIdFor(`BREVO_TEMPLATE_VERIFICATION_${lang.toUpperCase()}`)
+  if (templateId) {
+    await sendBrevo(
+      toArtistTemplate(reg, templateId, {
+        FIRST_NAME: reg.firstName,
+        BUSINESS_NAME: reg.businessName,
+        VERIFY_URL: link,
+        CONTACT_EMAIL: contactEmail,
+      }),
+    )
+    return
+  }
+  const v = { firstName: reg.firstName, businessName: reg.businessName }
+  await sendBrevo(
+    toArtist(reg, t.verificationRequest.subject, [
+      `<p>${fill(t.verificationRequest.greeting, v)}</p>`,
+      `<p>${fill(t.verificationRequest.intro, v)}</p>`,
+      `<p><a href="${escapeHtml(link)}">${escapeHtml(t.verificationRequest.button)}</a></p>`,
+      `<p>${escapeHtml(link)}</p>`,
+      `<p>${escapeHtml(t.verificationRequest.ignore)}</p>`,
+      `<p>${escapeHtml(t.verificationRequest.signature)}</p>`,
     ]),
   )
 }

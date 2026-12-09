@@ -12,8 +12,9 @@ import {
 import { isGoogleDuplicate } from '@/lib/gmb/duplicates'
 import { buildLocationPayload, buildMediaItems, type PhotoUrls, type PublicAccess } from '@/lib/gmb/location-payload'
 import { DAILY_CREATION_CAP, NEVER_VERIFIED_AFTER_DAYS } from './config'
-import { alertTeam, sendPendingReviewEmail, sendVerifiedEmail, type AlertKind } from './notify'
+import { alertTeam, sendPendingReviewEmail, sendVerificationRequestEmail, sendVerifiedEmail, type AlertKind } from './notify'
 import { canTransition, type Status } from './status'
+import { createToken } from './tokens'
 
 const LOCK_MS = 5 * 60 * 1000
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -30,7 +31,7 @@ type Options = {
 const defaultSleep: Sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** Journal sans donnée personnelle : seul le nom de l'erreur est consigné. */
-function logFailure(what: string, err: unknown): void {
+export function logFailure(what: string, err: unknown): void {
   console.error(`[registration] ${what} failed:`, err instanceof Error ? err.name : 'unknown error')
 }
 
@@ -58,7 +59,7 @@ async function withRetry<T>(fn: () => Promise<T>, sleep: Sleep): Promise<T> {
 }
 
 /** Change le statut en vérifiant la table de transitions et le statut courant (atomique). Renvoie false si perdu. */
-async function setStatus(reg: Reg, to: Status, data: Record<string, unknown> = {}): Promise<boolean> {
+export async function setStatus(reg: Reg, to: Status, data: Record<string, unknown> = {}): Promise<boolean> {
   const from = reg.status as Status
   if (!canTransition(from, to)) throw new Error(`invalid transition ${from} -> ${to}`)
   const res = await prisma.artitudeRegistration.updateMany({ where: { id: reg.id, status: from }, data: { status: to, ...data } })
@@ -138,7 +139,14 @@ export async function uploadPendingPhotos(reg: Reg): Promise<{ failed: string[] 
   return { failed }
 }
 
-/** Seule la méthode AUTO est utilisable ; sans elle la demande passe en revue manuelle. */
+/**
+ * AUTO si Google la propose (publication sans action de l'artiste). Sinon, repli SMS : l'artiste reçoit un lien vers
+ * une petite page (jeton à usage de lien, seul le hash est stocké) où Google lui envoie le code. Ni AUTO ni SMS :
+ * revue manuelle.
+ * Repli SMS : l'e-mail part AVANT la bascule en AWAITING_VERIFICATION. S'il échoue, la demande reste CONFIRMED et suit
+ * le traitement habituel des erreurs réessayables (nouvel essai au prochain passage, avec un nouveau jeton) : aucun
+ * état AWAITING sans lien envoyé, donc aucun jeton perdu.
+ */
 export async function prepareVerification(reg: Reg, options: Options = {}): Promise<void> {
   const sleep = options.sleep ?? defaultSleep
   const name = reg.gmbLocationName
@@ -146,6 +154,19 @@ export async function prepareVerification(reg: Reg, options: Options = {}): Prom
   try {
     const methods = await withRetry(() => fetchVerificationOptions(name, reg.language), sleep)
     if (!methods.some((m) => m.verificationMethod === 'AUTO')) {
+      if (methods.some((m) => m.verificationMethod === 'SMS' && m.phoneNumber)) {
+        const { token, hash } = createToken()
+        await sendVerificationRequestEmail(reg, token)
+        await setStatus(reg, 'AWAITING_VERIFICATION', {
+          verificationTokenHash: hash,
+          verificationExpiresAt: new Date(Date.now() + NEVER_VERIFIED_AFTER_DAYS * DAY_MS),
+          verificationAttempts: 0,
+          reminderSentAt: null,
+          gmbLastError: null,
+          gmbNextAttemptAt: null,
+        })
+        return
+      }
       await toReview(reg, 'NO_VERIFICATION_METHOD', undefined)
       return
     }

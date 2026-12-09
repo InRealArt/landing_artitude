@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 const h = vi.hoisted(() => {
@@ -34,7 +35,7 @@ const h = vi.hoisted(() => {
     rows, artistRows, prismaMock,
     searchGoogleLocations: vi.fn(), createLocation: vi.fn(), getLocationMetadata: vi.fn(), addMedia: vi.fn(),
     fetchVerificationOptions: vi.fn(), verifyLocation: vi.fn(), hasVoiceOfMerchant: vi.fn(),
-    alertTeam: vi.fn(), sendPendingReviewEmail: vi.fn(), sendVerifiedEmail: vi.fn(),
+    alertTeam: vi.fn(), sendPendingReviewEmail: vi.fn(), sendVerifiedEmail: vi.fn(), sendVerificationRequestEmail: vi.fn(),
   }
 })
 
@@ -51,6 +52,7 @@ vi.mock('@/lib/gmb/api', async () => {
 })
 vi.mock('@/lib/registration/notify', () => ({
   alertTeam: h.alertTeam, sendPendingReviewEmail: h.sendPendingReviewEmail, sendVerifiedEmail: h.sendVerifiedEmail,
+  sendVerificationRequestEmail: h.sendVerificationRequestEmail,
 }))
 
 import { GmbApiError } from '@/lib/gmb/api'
@@ -86,6 +88,7 @@ beforeEach(() => {
   h.alertTeam.mockResolvedValue(undefined)
   h.sendPendingReviewEmail.mockResolvedValue(undefined)
   h.sendVerifiedEmail.mockResolvedValue(undefined)
+  h.sendVerificationRequestEmail.mockResolvedValue(undefined)
 })
 
 const row = () => h.rows[0]
@@ -277,6 +280,56 @@ describe('provisionRegistration', () => {
     expect(row().status).toBe('NEEDS_REVIEW')
     expect(h.alertTeam).toHaveBeenCalledWith('NO_VERIFICATION_METHOD', expect.anything(), undefined)
     expect(h.sendPendingReviewEmail).toHaveBeenCalledTimes(1)
+  })
+
+  describe('repli SMS (pas d\'AUTO)', () => {
+    const sms = { verificationMethod: 'SMS', phoneNumber: '+33 6 12 34 56 30' }
+
+    test('AUTO proposé en plus du SMS: comportement inchangé', async () => {
+      h.fetchVerificationOptions.mockResolvedValue([sms, { verificationMethod: 'AUTO' }])
+      await run()
+      expect(h.verifyLocation).toHaveBeenCalledWith('locations/123', { method: 'AUTO', languageCode: 'fr' })
+      expect(row().status).toBe('VERIFICATION_IN_PROGRESS')
+      expect(h.sendVerificationRequestEmail).not.toHaveBeenCalled()
+    })
+
+    test('SMS seul: AWAITING_VERIFICATION, jeton haché, e-mail avec le jeton clair, aucun appel verify', async () => {
+      h.fetchVerificationOptions.mockResolvedValue([{ verificationMethod: 'EMAIL' }, sms])
+      await run()
+      expect(h.verifyLocation).not.toHaveBeenCalled()
+      expect(row().status).toBe('AWAITING_VERIFICATION')
+      expect(h.sendVerificationRequestEmail).toHaveBeenCalledTimes(1)
+      const token = h.sendVerificationRequestEmail.mock.calls[0][1] as string
+      expect(token.length).toBeGreaterThan(20)
+      expect(row().verificationTokenHash).toBe(createHash('sha256').update(token).digest('hex'))
+      expect(row().verificationTokenHash).not.toBe(token)
+      expect(row().verificationAttempts).toBe(0)
+      expect(row().gmbLastError).toBeNull()
+      const days = (row().verificationExpiresAt.getTime() - Date.now()) / 86_400_000
+      expect(days).toBeGreaterThan(59.9)
+      expect(days).toBeLessThanOrEqual(60)
+      expect(h.alertTeam).not.toHaveBeenCalled()
+    })
+
+    test('échec de l\'e-mail: la demande reste CONFIRMED sans jeton, réessayable le lendemain', async () => {
+      h.fetchVerificationOptions.mockResolvedValue([sms])
+      h.sendVerificationRequestEmail.mockRejectedValue(new Error('brevo'))
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      await run()
+      spy.mockRestore()
+      expect(row().status).toBe('CONFIRMED')
+      expect(row().verificationTokenHash).toBeUndefined()
+      expect(row().gmbAttemptCount).toBe(1)
+      expect(row().gmbNextAttemptAt).toBeInstanceOf(Date)
+      expect(h.alertTeam).not.toHaveBeenCalled()
+    })
+
+    test('SMS sans numéro: NEEDS_REVIEW comme avant', async () => {
+      h.fetchVerificationOptions.mockResolvedValue([{ verificationMethod: 'SMS' }])
+      await run()
+      expect(row().status).toBe('NEEDS_REVIEW')
+      expect(h.sendVerificationRequestEmail).not.toHaveBeenCalled()
+    })
   })
 
   test('aucune option: NEEDS_REVIEW', async () => {
