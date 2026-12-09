@@ -15,8 +15,10 @@ function logFailure(what: string, err: unknown): void {
   console.error(`[registration] ${what} failed:`, err instanceof Error ? err.name : 'unknown error')
 }
 
-async function findNameMatch(firstName: string, lastName: string) {
-  return prisma.artist.findFirst({
+type Db = Pick<typeof prisma, 'artist'>
+
+async function findNameMatch(db: Db, firstName: string, lastName: string) {
+  return db.artist.findFirst({
     where: {
       name: { equals: firstName, mode: 'insensitive' },
       surname: { equals: lastName, mode: 'insensitive' },
@@ -24,27 +26,48 @@ async function findNameMatch(firstName: string, lastName: string) {
   })
 }
 
+/** Un Artist de même nom existe : aucun rattachement automatique par le nom seul. */
+export class HomonymArtistError extends Error {
+  readonly code = 'HOMONYM_ARTIST'
+  constructor() {
+    super('An Artist with the same name exists: pass linkArtistId or forceNewArtist')
+  }
+}
+
 /**
- * Crée (ou rattache) l'Artist, l'ArtitudeArtist et ses images, puis relie l'inscription. Idempotent.
+ * Crée (ou rattache) l'Artist, l'ArtitudeArtist et ses images, puis relie l'inscription. Idempotent et atomique :
+ * tout se fait dans une seule transaction, un échec ne laisse rien derrière lui.
  * linkArtistId : rattache un Artist existant. forceNewArtist : crée un Artist même si le nom existe déjà.
+ * Sans option et si un homonyme existe : HomonymArtistError (jamais de rattachement par le nom seul).
  */
 export async function createArtistRecords(
   registrationId: number,
   options: { linkArtistId?: number; forceNewArtist?: boolean } = {},
 ): Promise<void> {
-  const reg = await prisma.artitudeRegistration.findUnique({ where: { id: registrationId } })
-  if (!reg || reg.artitudeArtistId) return
+  try {
+    await createArtistRecordsOnce(registrationId, options)
+  } catch (err) {
+    // Course sur la contrainte unique (un autre appel vient de créer la fiche) : un nouvel essai la retrouve.
+    if (!isUniqueViolation(err)) throw err
+    await createArtistRecordsOnce(registrationId, options)
+  }
+}
 
-  const country = await prisma.country.findUnique({ where: { code: reg.regionCode } })
-  const countryCode = country ? reg.regionCode : undefined
+async function createArtistRecordsOnce(
+  registrationId: number,
+  options: { linkArtistId?: number; forceNewArtist?: boolean },
+): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    const reg = await tx.artitudeRegistration.findUnique({ where: { id: registrationId } })
+    if (!reg || reg.artitudeArtistId) return
 
-  let artistId = options.linkArtistId
-  if (artistId === undefined) {
-    const existing = options.forceNewArtist ? null : await findNameMatch(reg.firstName, reg.lastName)
-    if (existing) {
-      artistId = existing.id
-    } else {
-      const artist = await prisma.artist.create({
+    const country = await tx.country.findUnique({ where: { code: reg.regionCode } })
+    const countryCode = country ? reg.regionCode : undefined
+
+    let artistId = options.linkArtistId
+    if (artistId === undefined) {
+      if (!options.forceNewArtist && (await findNameMatch(tx, reg.firstName, reg.lastName))) throw new HomonymArtistError()
+      const artist = await tx.artist.create({
         data: {
           name: reg.firstName,
           surname: reg.lastName,
@@ -56,12 +79,10 @@ export async function createArtistRecords(
       })
       artistId = artist.id
     }
-  }
 
-  let artitudeArtist = await prisma.artitudeArtist.findUnique({ where: { artistId } })
-  if (!artitudeArtist) {
-    try {
-      artitudeArtist = await prisma.artitudeArtist.create({
+    let artitudeArtist = await tx.artitudeArtist.findUnique({ where: { artistId } })
+    if (!artitudeArtist) {
+      artitudeArtist = await tx.artitudeArtist.create({
         data: {
           artistId,
           addressLine1: reg.addressLine,
@@ -76,8 +97,12 @@ export async function createArtistRecords(
           openingHours: reg.hours as object,
         },
       })
+    }
+
+    const existingImages = await tx.artitudeArtistImages.findUnique({ where: { artitudeArtistId: artitudeArtist.id } })
+    if (!existingImages) {
       const photos = (reg.photoUrls ?? {}) as PhotoUrls
-      await prisma.artitudeArtistImages.create({
+      await tx.artitudeArtistImages.create({
         data: {
           artitudeArtistId: artitudeArtist.id,
           coverImage: photos.cover,
@@ -87,17 +112,12 @@ export async function createArtistRecords(
           otherImages: photos.artworks ?? [],
         },
       })
-    } catch (err) {
-      // Course : un autre appel a créé la fiche entre-temps (contrainte unique sur artistId).
-      if (!isUniqueViolation(err)) throw err
-      artitudeArtist = await prisma.artitudeArtist.findUnique({ where: { artistId } })
-      if (!artitudeArtist) throw err
     }
-  }
 
-  await prisma.artitudeRegistration.update({
-    where: { id: registrationId },
-    data: { artitudeArtistId: artitudeArtist.id },
+    await tx.artitudeRegistration.update({
+      where: { id: registrationId },
+      data: { artitudeArtistId: artitudeArtist.id },
+    })
   })
 }
 
@@ -112,10 +132,12 @@ export async function confirmRegistration(token: string): Promise<{ outcome: Con
   if (reg.status !== 'PENDING_CONFIRMATION') return { outcome: 'ALREADY_DONE' }
   if (!reg.confirmationExpiresAt || reg.confirmationExpiresAt.getTime() < Date.now()) return { outcome: 'EXPIRED' }
 
-  const nameMatch = await findNameMatch(reg.firstName, reg.lastName)
+  const nameMatch = await findNameMatch(prisma, reg.firstName, reg.lastName)
   const closed = reg.publicAccess === 'NO'
   const status = nameMatch || closed ? 'NEEDS_REVIEW' : 'CONFIRMED'
   const reviewReason = nameMatch ? 'NAME_MATCH' : closed ? 'CLOSED_TO_PUBLIC' : null
+
+  const previousExpiry = reg.confirmationExpiresAt
 
   // Prise de verrou atomique : deux clics simultanés ne confirment qu'une fois.
   const claim = await prisma.artitudeRegistration.updateMany({
@@ -131,7 +153,7 @@ export async function confirmRegistration(token: string): Promise<{ outcome: Con
       // Remise en attente : l'artiste peut recliquer sur le même lien.
       await prisma.artitudeRegistration.update({
         where: { id: reg.id },
-        data: { status: 'PENDING_CONFIRMATION', reviewReason: null, confirmedAt: null, confirmationExpiresAt: reg.confirmationExpiresAt },
+        data: { status: 'PENDING_CONFIRMATION', reviewReason: null, confirmedAt: null, confirmationExpiresAt: previousExpiry },
       })
       throw err
     }

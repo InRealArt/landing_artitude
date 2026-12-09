@@ -29,6 +29,16 @@ const { rows, artists, artitudeArtists, images, prismaMock, alertTeam, sendPendi
         return a
       }),
     },
+    $transaction: vi.fn(async (fn: any) => {
+      const all = [rows, artists, artitudeArtists, images]
+      const snap = all.map((a) => a.map((x) => ({ o: x, c: { ...x } })))
+      try {
+        return await fn(prismaMock)
+      } catch (e) {
+        all.forEach((a, i) => { a.length = 0; snap[i].forEach(({ o, c }) => { Object.assign(o, c); a.push(o) }) })
+        throw e
+      }
+    }),
     country: { findUnique: vi.fn(async ({ where }: any) => (where.code === 'FR' ? { code: 'FR' } : null)) },
     artitudeArtist: {
       findUnique: vi.fn(async ({ where }: any) => artitudeArtists.find((a) => a.artistId === where.artistId) ?? null),
@@ -39,6 +49,7 @@ const { rows, artists, artitudeArtists, images, prismaMock, alertTeam, sendPendi
       }),
     },
     artitudeArtistImages: {
+      findUnique: vi.fn(async ({ where }: any) => images.find((i) => i.artitudeArtistId === where.artitudeArtistId) ?? null),
       create: vi.fn(async ({ data }: any) => {
         images.push(data)
         return data
@@ -207,6 +218,47 @@ describe('createArtistRecords', () => {
     expect(artists).toHaveLength(1)
     expect(artitudeArtists).toHaveLength(1)
     expect(images).toHaveLength(1)
+  })
+
+  test('homonyme sans option: ni rattachement ni création, erreur claire', async () => {
+    artists.push({ id: 1, name: 'Ada', surname: 'Lovelace' })
+    reg()
+    await expect(createArtistRecords(1)).rejects.toThrow(/same name/)
+    expect(artists).toHaveLength(1)
+    expect(artitudeArtists).toHaveLength(0)
+  })
+
+  test('échec sur artitudeArtist.create: rien ne reste, le nouvel essai réussit sans NAME_MATCH', async () => {
+    const r = reg()
+    prismaMock.artitudeArtist.create.mockRejectedValueOnce(new Error('db'))
+    await expect(confirmRegistration(TOKEN)).rejects.toThrow()
+    expect(artists).toHaveLength(0)
+    expect(artitudeArtists).toHaveLength(0)
+    expect(r.status).toBe('PENDING_CONFIRMATION')
+    expect((await confirmRegistration(TOKEN)).outcome).toBe('CONFIRMED')
+    expect(artists).toHaveLength(1)
+    expect(artitudeArtists).toHaveLength(1)
+    expect(images).toHaveLength(1)
+  })
+
+  test('échec sur la création des images: rien ne reste, le nouvel essai réussit sans NAME_MATCH', async () => {
+    const r = reg()
+    prismaMock.artitudeArtistImages.create.mockRejectedValueOnce(new Error('db'))
+    await expect(confirmRegistration(TOKEN)).rejects.toThrow()
+    expect(artists).toHaveLength(0)
+    expect(artitudeArtists).toHaveLength(0)
+    expect(images).toHaveLength(0)
+    expect((await confirmRegistration(TOKEN)).outcome).toBe('CONFIRMED')
+    expect(r.reviewReason ?? null).toBeNull()
+    expect(images).toHaveLength(1)
+  })
+
+  test('ArtitudeArtist existant sans images: les images sont créées', async () => {
+    reg()
+    artitudeArtists.push({ id: 500, artistId: 7 })
+    await createArtistRecords(1, { linkArtistId: 7 })
+    expect(artitudeArtists).toHaveLength(1)
+    expect(images[0].artitudeArtistId).toBe(500)
   })
 
   test('linkArtistId rattache un Artist existant sans en créer', async () => {
