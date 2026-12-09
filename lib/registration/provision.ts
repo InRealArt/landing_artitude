@@ -258,7 +258,7 @@ export async function provisionRegistration(publicId: string, options: Options =
     try {
       if (!reg.gmbLocationName && !(await createOnGoogle(reg, sleep))) return
       await uploadPendingPhotos(reg)
-      await prepareVerification(reg, { sleep })
+      await prepareVerification(reg, { ...options, sleep })
       if ((reg.status as Status) === 'VERIFICATION_IN_PROGRESS') {
         try {
           await finalizeIfVerified(reg)

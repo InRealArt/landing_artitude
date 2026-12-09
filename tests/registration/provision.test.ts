@@ -115,6 +115,16 @@ describe('échec OAuth et délai de vérification', () => {
     expect(h.alertTeam.mock.calls[0][0]).toBe('GOOGLE_AUTH')
   })
 
+  test('échec OAuth sur fetchVerificationOptions: signalé au sweep (rappel), pas d\'alerte directe', async () => {
+    Object.assign(row(), { gmbLocationName: 'locations/1', gmbUploadedPhotos: [photos.cover, photos.exterior[0], photos.owner] })
+    h.fetchVerificationOptions.mockRejectedValue(authErr())
+    const onAuthFailure = vi.fn(async () => {})
+    await provisionRegistration('pub-1', { sleep, onAuthFailure })
+    expect(row().status).toBe('CONFIRMED')
+    expect(onAuthFailure).toHaveBeenCalledTimes(1)
+    expect(h.alertTeam).not.toHaveBeenCalled()
+  })
+
   test('échec OAuth pendant l\'envoi de photo: pas de PHOTO_REJECTED, demande réessayable', async () => {
     h.addMedia.mockRejectedValue(authErr())
     const onAuthFailure = vi.fn(async () => {})
