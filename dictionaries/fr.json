@@ -90,7 +90,13 @@
     "index": {
         "eyebrow": "",
         "title": "Grâce à Artitude, votre page est mis à jour automatiquement dans Google Maps. Les collectionneurs peuvent désormais mieux vous trouver et consulter",
-        "description": ["Vos Informations", "Les photos de vos oeuvres", "Vos actualités", "Vos avis clients", "Pour mieux vous contacter"],
+        "description": [
+            "Vos Informations",
+            "Les photos de vos oeuvres",
+            "Vos actualités",
+            "Vos avis clients",
+            "Pour mieux vous contacter"
+        ],
         "mapLabel": "Index Interactif",
         "mapHint": "Cliquez pour explorer",
         "joinIndex": "Rejoindre l'index",
@@ -448,6 +454,22 @@
                 "next": "Nous revenons vers vous très prochainement par e-mail.",
                 "signature": "L'équipe Artitude"
             }
+        },
+        "confirm": {
+            "title": "Confirmation de votre inscription",
+            "intro": "Cliquez sur le bouton ci-dessous pour confirmer votre inscription à Artitude.",
+            "button": "Confirmer mon inscription",
+            "pending": "Confirmation en cours...",
+            "success": "Merci, votre inscription est confirmée. Votre fiche sera créée et publiée automatiquement sur Google Maps d'ici quelques jours. Vous n'avez rien d'autre à faire, aucun code à saisir.",
+            "needsReview": "Merci, votre inscription est confirmée. Elle nécessite une vérification manuelle de notre équipe, qui reviendra vers vous très prochainement par e-mail.",
+            "alreadyDone": "Votre inscription a déjà été confirmée. Vous n'avez rien d'autre à faire.",
+            "expired": "Ce lien de confirmation a expiré. Saisissez votre adresse e-mail pour en recevoir un nouveau.",
+            "invalid": "Ce lien de confirmation n'est pas valide.",
+            "resendHelp": "Saisissez l'adresse e-mail de votre inscription pour recevoir un nouveau lien.",
+            "emailLabel": "Adresse e-mail",
+            "resend": "Recevoir un nouveau lien",
+            "resendSent": "Si une inscription en attente existe pour cette adresse, un nouveau lien de confirmation vient de vous être envoyé.",
+            "error": "Une erreur est survenue. Veuillez réessayer dans quelques instants."
         }
     }
 }

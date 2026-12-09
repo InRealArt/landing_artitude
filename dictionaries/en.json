@@ -90,7 +90,13 @@
     "index": {
         "eyebrow": "",
         "title": "Thanks to Artitude, your page is automatically updated on Google Maps. Collectors can now find you more easily and check out",
-        "description": ["Your information", "Photos of your artworks", "Your news", "Your client reviews", "To reach you more easily"],
+        "description": [
+            "Your information",
+            "Photos of your artworks",
+            "Your news",
+            "Your client reviews",
+            "To reach you more easily"
+        ],
         "mapLabel": "Interactive Index (Demo)",
         "mapHint": "Click to explore",
         "joinIndex": "Join the index",
@@ -428,6 +434,22 @@
                 "next": "We will get back to you by e-mail very soon.",
                 "signature": "The Artitude team"
             }
+        },
+        "confirm": {
+            "title": "Confirm your registration",
+            "intro": "Click the button below to confirm your Artitude registration.",
+            "button": "Confirm my registration",
+            "pending": "Confirming...",
+            "success": "Thank you, your registration is confirmed. Your listing will be created and published on Google Maps automatically within a few days. There is nothing else to do and no code to enter.",
+            "needsReview": "Thank you, your registration is confirmed. It needs a manual check by our team, who will get back to you by e-mail very soon.",
+            "alreadyDone": "Your registration has already been confirmed. There is nothing else to do.",
+            "expired": "This confirmation link has expired. Enter your e-mail address to receive a new one.",
+            "invalid": "This confirmation link is not valid.",
+            "resendHelp": "Enter the e-mail address you registered with to receive a new link.",
+            "emailLabel": "E-mail address",
+            "resend": "Send me a new link",
+            "resendSent": "If a pending registration exists for this address, a new confirmation link has just been sent.",
+            "error": "Something went wrong. Please try again in a few moments."
         }
     }
 }
