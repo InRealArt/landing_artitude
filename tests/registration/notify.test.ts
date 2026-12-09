@@ -142,8 +142,8 @@ describe('alertes équipe', () => {
 
 describe('modèles Brevo optionnels', () => {
   test.each([
-    ['fr', 'BREVO_TEMPLATE_CONFIRMATION_FR'],
-    ['en', 'BREVO_TEMPLATE_CONFIRMATION_EN'],
+    ['fr', 'BREVO_TEMPLATE_ARTITUDE_CONFIRMATION_FR'],
+    ['en', 'BREVO_TEMPLATE_ARTITUDE_CONFIRMATION_EN'],
   ])('confirmation (%s) : templateId + params, sans htmlContent', async (language, envName) => {
     vi.stubEnv(envName, '42')
     await sendConfirmationEmail(reg({ language }), 'tok en/+=')
@@ -163,8 +163,8 @@ describe('modèles Brevo optionnels', () => {
   })
 
   test.each([
-    ['fr', 'BREVO_TEMPLATE_VERIFIED_FR'],
-    ['en', 'BREVO_TEMPLATE_VERIFIED_EN'],
+    ['fr', 'BREVO_TEMPLATE_ARTITUDE_VERIFIED_FR'],
+    ['en', 'BREVO_TEMPLATE_ARTITUDE_VERIFIED_EN'],
   ])('fiche vérifiée (%s) : templateId + params', async (language, envName) => {
     vi.stubEnv(envName, '7')
     vi.stubEnv('LISTING_CONTACT_EMAIL', 'contact@inrealart.com')
@@ -181,8 +181,8 @@ describe('modèles Brevo optionnels', () => {
   })
 
   test.each([
-    ['fr', 'BREVO_TEMPLATE_VERIFICATION_FR'],
-    ['en', 'BREVO_TEMPLATE_VERIFICATION_EN'],
+    ['fr', 'BREVO_TEMPLATE_ARTITUDE_VERIFICATION_FR'],
+    ['en', 'BREVO_TEMPLATE_ARTITUDE_VERIFICATION_EN'],
   ])('demande de vérification (%s) : templateId + params', async (language, envName) => {
     vi.stubEnv(envName, '9')
     vi.stubEnv('LISTING_CONTACT_EMAIL', 'contact@inrealart.com')
@@ -209,7 +209,7 @@ describe('modèles Brevo optionnels', () => {
   })
 
   test('demande de vérification : modèle d’une autre langue ignoré, sans URL du site : erreur', async () => {
-    vi.stubEnv('BREVO_TEMPLATE_VERIFICATION_EN', '9')
+    vi.stubEnv('BREVO_TEMPLATE_ARTITUDE_VERIFICATION_EN', '9')
     await sendVerificationRequestEmail(reg({ language: 'fr' }), 'tok')
     expect(lastBody().templateId).toBeUndefined()
     vi.stubEnv('NEXT_PUBLIC_SITE_URL', '')
@@ -217,15 +217,15 @@ describe('modèles Brevo optionnels', () => {
   })
 
   test('seule la variable de la langue de l’artiste s’applique', async () => {
-    vi.stubEnv('BREVO_TEMPLATE_CONFIRMATION_EN', '42')
+    vi.stubEnv('BREVO_TEMPLATE_ARTITUDE_CONFIRMATION_EN', '42')
     await sendConfirmationEmail(reg({ language: 'fr' }), 'tok')
     expect(lastBody().templateId).toBeUndefined()
     expect(lastBody().htmlContent).toContain('/fr/inscription/confirmer?token=tok')
   })
 
   test.each(['', 'abc', '0', '-3', '4.5', '1e3', ' '])('valeur invalide %j ignorée : HTML en ligne', async (value) => {
-    vi.stubEnv('BREVO_TEMPLATE_CONFIRMATION_FR', value)
-    vi.stubEnv('BREVO_TEMPLATE_VERIFIED_FR', value)
+    vi.stubEnv('BREVO_TEMPLATE_ARTITUDE_CONFIRMATION_FR', value)
+    vi.stubEnv('BREVO_TEMPLATE_ARTITUDE_VERIFIED_FR', value)
     await sendConfirmationEmail(reg(), 'tok')
     expect(lastBody().templateId).toBeUndefined()
     expect(lastBody().htmlContent).toContain('confirmer?token=tok')
@@ -235,14 +235,14 @@ describe('modèles Brevo optionnels', () => {
   })
 
   test('le modèle ne s’applique pas à l’e-mail de revue manuelle', async () => {
-    vi.stubEnv('BREVO_TEMPLATE_CONFIRMATION_FR', '42')
+    vi.stubEnv('BREVO_TEMPLATE_ARTITUDE_CONFIRMATION_FR', '42')
     await sendPendingReviewEmail(reg())
     expect(lastBody().templateId).toBeUndefined()
     expect(lastBody().htmlContent).toBeTruthy()
   })
 
   test('échec Brevo avec modèle : erreur', async () => {
-    vi.stubEnv('BREVO_TEMPLATE_CONFIRMATION_FR', '42')
+    vi.stubEnv('BREVO_TEMPLATE_ARTITUDE_CONFIRMATION_FR', '42')
     fetchMock.mockResolvedValue(new Response('bad', { status: 400 }))
     await expect(sendConfirmationEmail(reg(), 'tok')).rejects.toThrow(/Brevo/)
   })

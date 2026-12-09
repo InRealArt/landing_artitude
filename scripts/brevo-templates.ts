@@ -18,12 +18,12 @@ const TEMPLATES_DIR = path.join(process.cwd(), 'templates', 'emails')
 type Template = { file: string; name: string; subject: string; env: string }
 
 const TEMPLATES: Template[] = [
-  { file: 'confirmation.fr.html', name: 'Artitude - Confirmation (FR)', subject: fr.registration.emails.confirmation.subject, env: 'BREVO_TEMPLATE_CONFIRMATION_FR' },
-  { file: 'confirmation.en.html', name: 'Artitude - Confirmation (EN)', subject: en.registration.emails.confirmation.subject, env: 'BREVO_TEMPLATE_CONFIRMATION_EN' },
-  { file: 'verification.fr.html', name: 'Artitude - Vérification (FR)', subject: fr.registration.emails.verificationRequest.subject, env: 'BREVO_TEMPLATE_VERIFICATION_FR' },
-  { file: 'verification.en.html', name: 'Artitude - Vérification (EN)', subject: en.registration.emails.verificationRequest.subject, env: 'BREVO_TEMPLATE_VERIFICATION_EN' },
-  { file: 'verified.fr.html', name: 'Artitude - Fiche publiée (FR)', subject: fr.registration.emails.verified.subject, env: 'BREVO_TEMPLATE_VERIFIED_FR' },
-  { file: 'verified.en.html', name: 'Artitude - Fiche publiée (EN)', subject: en.registration.emails.verified.subject, env: 'BREVO_TEMPLATE_VERIFIED_EN' },
+  { file: 'confirmation.fr.html', name: 'Artitude - Confirmation (FR)', subject: fr.registration.emails.confirmation.subject, env: 'BREVO_TEMPLATE_ARTITUDE_CONFIRMATION_FR' },
+  { file: 'confirmation.en.html', name: 'Artitude - Confirmation (EN)', subject: en.registration.emails.confirmation.subject, env: 'BREVO_TEMPLATE_ARTITUDE_CONFIRMATION_EN' },
+  { file: 'verification.fr.html', name: 'Artitude - Vérification (FR)', subject: fr.registration.emails.verificationRequest.subject, env: 'BREVO_TEMPLATE_ARTITUDE_VERIFICATION_FR' },
+  { file: 'verification.en.html', name: 'Artitude - Vérification (EN)', subject: en.registration.emails.verificationRequest.subject, env: 'BREVO_TEMPLATE_ARTITUDE_VERIFICATION_EN' },
+  { file: 'verified.fr.html', name: 'Artitude - Fiche publiée (FR)', subject: fr.registration.emails.verified.subject, env: 'BREVO_TEMPLATE_ARTITUDE_VERIFIED_FR' },
+  { file: 'verified.en.html', name: 'Artitude - Fiche publiée (EN)', subject: en.registration.emails.verified.subject, env: 'BREVO_TEMPLATE_ARTITUDE_VERIFIED_EN' },
 ]
 
 const SAMPLE_PARAMS: Record<string, string> = {

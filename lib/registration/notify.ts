@@ -110,7 +110,7 @@ export async function sendConfirmationEmail(reg: RegistrationForNotify, token: s
   if (!base) throw new Error('NEXT_PUBLIC_SITE_URL not configured: cannot build the confirmation link')
   const { lang, t } = textsFor(reg.language)
   const link = `${base}/${lang}/inscription/confirmer?token=${encodeURIComponent(token)}`
-  const templateId = templateIdFor(`BREVO_TEMPLATE_CONFIRMATION_${lang.toUpperCase()}`)
+  const templateId = templateIdFor(`BREVO_TEMPLATE_ARTITUDE_CONFIRMATION_${lang.toUpperCase()}`)
   if (templateId) {
     await sendBrevo(
       toArtistTemplate(reg, templateId, {
@@ -144,7 +144,7 @@ export async function sendVerificationRequestEmail(reg: RegistrationForNotify, t
   const { lang, t } = textsFor(reg.language)
   const link = `${base}/${lang}/inscription/verification?token=${encodeURIComponent(token)}`
   const contactEmail = process.env.LISTING_CONTACT_EMAIL || DEFAULT_TEAM_EMAIL
-  const templateId = templateIdFor(`BREVO_TEMPLATE_VERIFICATION_${lang.toUpperCase()}`)
+  const templateId = templateIdFor(`BREVO_TEMPLATE_ARTITUDE_VERIFICATION_${lang.toUpperCase()}`)
   if (templateId) {
     await sendBrevo(
       toArtistTemplate(reg, templateId, {
@@ -176,7 +176,7 @@ export async function sendVerifiedEmail(reg: RegistrationForNotify, mapsUri: str
     businessName: reg.businessName,
     contactEmail: process.env.LISTING_CONTACT_EMAIL || DEFAULT_TEAM_EMAIL,
   }
-  const templateId = templateIdFor(`BREVO_TEMPLATE_VERIFIED_${lang.toUpperCase()}`)
+  const templateId = templateIdFor(`BREVO_TEMPLATE_ARTITUDE_VERIFIED_${lang.toUpperCase()}`)
   if (templateId) {
     await sendBrevo(
       toArtistTemplate(reg, templateId, {
