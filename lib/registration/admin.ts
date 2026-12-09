@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma'
-import { HomonymArtistError, createArtistRecords } from './confirm'
+import { ArtistAlreadyListedError, HomonymArtistError, createArtistRecords } from './confirm'
 import { provisionRegistration } from './provision'
 import { canTransition, type Status } from './status'
 
@@ -21,12 +21,19 @@ export async function retryRegistration(publicId: string, options: RetryOptions 
   }
   const reg = await loadInReview(publicId, 'CONFIRMED')
 
+  if (reg.artitudeArtistId && (options.linkArtistId !== undefined || options.forceNewArtist)) {
+    throw new Error('This registration already has an ArtitudeArtist: --link-artist and --new-artist do not apply, rerun without them')
+  }
+
   if (!reg.artitudeArtistId) {
     try {
       await createArtistRecords(reg.id, { linkArtistId: options.linkArtistId, forceNewArtist: options.forceNewArtist })
     } catch (err) {
       if (err instanceof HomonymArtistError) {
         throw new Error('An Artist with the same name exists: rerun with --link-artist <id> or --new-artist')
+      }
+      if (err instanceof ArtistAlreadyListedError) {
+        throw new Error('That Artist already has a Google listing: do not create a second one, use close-verified or reject instead')
       }
       throw err
     }
@@ -41,6 +48,7 @@ export async function retryRegistration(publicId: string, options: RetryOptions 
       gmbLastError: null,
       gmbNextAttemptAt: null,
       gmbLockedUntil: null,
+      verificationExpiresAt: null,
       ...(options.skipDuplicateCheck ? { skipDuplicateCheck: true } : {}),
     },
   })

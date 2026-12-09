@@ -34,6 +34,14 @@ export class HomonymArtistError extends Error {
   }
 }
 
+/** L'ArtitudeArtist visé a déjà une fiche Google : en créer une seconde donnerait deux fiches pour un même artiste. */
+export class ArtistAlreadyListedError extends Error {
+  readonly code = 'ARTIST_ALREADY_LISTED'
+  constructor() {
+    super('The linked ArtitudeArtist already has a Google Business Profile URL: no second listing will be created')
+  }
+}
+
 /**
  * Crée (ou rattache) l'Artist, l'ArtitudeArtist et ses images, puis relie l'inscription. Idempotent et atomique :
  * tout se fait dans une seule transaction, un échec ne laisse rien derrière lui.
@@ -81,6 +89,9 @@ async function createArtistRecordsOnce(
     }
 
     let artitudeArtist = await tx.artitudeArtist.findUnique({ where: { artistId } })
+    if (artitudeArtist && options.linkArtistId !== undefined && artitudeArtist.googleBusinessProfileUrl?.trim()) {
+      throw new ArtistAlreadyListedError()
+    }
     if (!artitudeArtist) {
       artitudeArtist = await tx.artitudeArtist.create({
         data: {

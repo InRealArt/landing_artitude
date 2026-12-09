@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 const h = vi.hoisted(() => {
   class HomonymArtistError extends Error {}
+  class ArtistAlreadyListedError extends Error {}
   const rows: Array<Record<string, any>> = []
   const artists: Array<Record<string, any>> = []
   const match = (r: any, where: any = {}) => Object.entries(where).every(([k, v]) => r[k] === v)
@@ -23,13 +24,14 @@ const h = vi.hoisted(() => {
   }
   const prismaMock: any = { artitudeRegistration: reg, artitudeArtist: artist }
   prismaMock.$transaction = vi.fn(async (fn: any) => fn(prismaMock))
-  return { rows, artists, prismaMock, HomonymArtistError, createArtistRecords: vi.fn(), provisionRegistration: vi.fn() }
+  return { rows, artists, prismaMock, HomonymArtistError, ArtistAlreadyListedError, createArtistRecords: vi.fn(), provisionRegistration: vi.fn() }
 })
 
 vi.mock('@/lib/prisma', () => ({ prisma: h.prismaMock }))
 vi.mock('@/lib/registration/confirm', () => ({
   createArtistRecords: h.createArtistRecords,
   HomonymArtistError: h.HomonymArtistError,
+  ArtistAlreadyListedError: h.ArtistAlreadyListedError,
 }))
 vi.mock('@/lib/registration/provision', () => ({ provisionRegistration: h.provisionRegistration }))
 
@@ -103,6 +105,28 @@ describe('retryRegistration', () => {
     await expect(retryRegistration('pub-1')).rejects.toThrow(/--link-artist/)
     expect(r.status).toBe('NEEDS_REVIEW')
     expect(h.provisionRegistration).not.toHaveBeenCalled()
+  })
+
+  test('retry: --link-artist vers un Artist déjà listé chez Google: refusé, conseille close-verified ou reject', async () => {
+    const r = seed({ artitudeArtistId: null })
+    h.createArtistRecords.mockRejectedValue(new h.ArtistAlreadyListedError())
+    await expect(retryRegistration('pub-1', { linkArtistId: 42 })).rejects.toThrow(/close-verified/)
+    expect(r.status).toBe('NEEDS_REVIEW')
+    expect(h.provisionRegistration).not.toHaveBeenCalled()
+  })
+
+  test('retry: option de rattachement alors que artitudeArtistId existe: erreur claire', async () => {
+    const r = seed()
+    await expect(retryRegistration('pub-1', { linkArtistId: 42 })).rejects.toThrow(/already has an ArtitudeArtist/)
+    await expect(retryRegistration('pub-1', { forceNewArtist: true })).rejects.toThrow(/already has an ArtitudeArtist/)
+    expect(r.status).toBe('NEEDS_REVIEW')
+    expect(h.provisionRegistration).not.toHaveBeenCalled()
+  })
+
+  test('retry: remet verificationExpiresAt à zéro', async () => {
+    const r: Record<string, any> = seed({ verificationExpiresAt: new Date() })
+    await retryRegistration('pub-1')
+    expect(r.verificationExpiresAt).toBeNull()
   })
 
   test('retry: les deux options à la fois sont refusées', async () => {

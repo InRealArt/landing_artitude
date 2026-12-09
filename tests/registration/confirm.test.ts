@@ -269,6 +269,21 @@ describe('createArtistRecords', () => {
     expect(r.artitudeArtistId).toBe(artitudeArtists[0].id)
   })
 
+  test('linkArtistId: refusé si l\'ArtitudeArtist a déjà une URL Google', async () => {
+    const r = reg()
+    artitudeArtists.push({ id: 500, artistId: 7, googleBusinessProfileUrl: 'https://maps.google.com/?cid=9' })
+    await expect(createArtistRecords(1, { linkArtistId: 7 })).rejects.toThrow(/already has a Google Business Profile/)
+    expect(r.artitudeArtistId ?? null).toBeNull()
+    expect(artitudeArtists[0].googleBusinessProfileUrl).toBe('https://maps.google.com/?cid=9')
+  })
+
+  test('linkArtistId: ArtitudeArtist existant à URL vide accepté', async () => {
+    reg()
+    artitudeArtists.push({ id: 500, artistId: 7, googleBusinessProfileUrl: '' })
+    await createArtistRecords(1, { linkArtistId: 7 })
+    expect(artitudeArtists).toHaveLength(1)
+  })
+
   test('forceNewArtist crée un Artist malgré un nom identique', async () => {
     artists.push({ id: 1, name: 'Ada', surname: 'Lovelace' })
     reg()
@@ -278,6 +293,11 @@ describe('createArtistRecords', () => {
 })
 
 describe('POST /api/artitude/confirm', () => {
+  test('maxDuration de 300 s pour la chaîne after()', async () => {
+    const route = await import('@/app/api/artitude/confirm/route')
+    expect(route.maxDuration).toBe(300)
+  })
+
   const call = (body: unknown) => POST(new Request('http://x/api/artitude/confirm', { method: 'POST', body: JSON.stringify(body) }) as any)
 
   test('flag désactivé: 404', async () => {
