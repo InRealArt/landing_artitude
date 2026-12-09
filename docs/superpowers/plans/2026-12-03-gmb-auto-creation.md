@@ -595,7 +595,7 @@ Elle affiche selon l'état : choix de la méthode (avec numéro ou adresse tels 
 - Test : `tests/registration/sweep.test.ts`
 
 **Interfaces :**
-- Consumes : `provisionRegistration`, `finalizeIfVerified`, `deleteR2Prefix`, `alertTeam`, `sendReminderEmail`.
+- Consumes : `provisionRegistration`, `finalizeIfVerified` (qui peut lever une erreur : toujours dans un try/catch par demande), `deleteR2Prefix`, `alertTeam`. Pas de rappel à l'artiste (la page de vérification est abandonnée, tâche 8 reportée).
 - Produces :
   - `runDailySweep(now?: Date): Promise<SweepReport>` : une demande en erreur ne bloque pas les autres.
   - `GET /api/cron/registrations` : exige `Authorization: Bearer ${CRON_SECRET}`, `maxDuration = 300`, ne fait rien si le drapeau est désactivé.
@@ -612,10 +612,9 @@ test('file bloquée par le plafond: alerte DAILY_CAP une seule par passage', ...
 test('PENDING_CONFIRMATION depuis 30 jours: ligne et photos R2 supprimées', ...)
 test('PENDING_CONFIRMATION depuis 29 jours: conservé', ...)
 test('VERIFICATION_IN_PROGRESS: appelle finalizeIfVerified', ...)
-test('rappel à 7 jours sans méthode choisie, une seule fois', ...)
-test('rappel à 30 jours avec vérification en cours, une seule fois', ...)
-test('60 jours sans vérification: NEEDS_REVIEW, alerte NEVER_VERIFIED, aucune suppression Google', ...)
-test('jeton de vérification expiré: le rappel en crée un nouveau', ...)
+test('60 jours sans VERIFIED: NEEDS_REVIEW, alerte NEVER_VERIFIED, aucune suppression Google', ...)
+test('finalizeIfVerified lève une erreur sur une demande: les suivantes sont traitées', ...)
+test('VERIFICATION_IN_PROGRESS avec hasVoiceOfMerchant vrai et mapsUri: VERIFIED', ...)
 test('erreur sur une demande: les suivantes sont traitées', ...)
 ```
 
