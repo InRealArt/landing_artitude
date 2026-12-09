@@ -126,7 +126,7 @@ Créer une fiche de test, noter si Google accepte les photos avant vérification
 
 - [ ] **Step 1 : comparer les schémas, puis ajouter à `../prisma-schema/schema.prisma`**
 
-Partir de la version 1.6.0 ou plus récente. Ce dépôt dépend de `^1.4.6` : lister les changements depuis cette version et signaler à l'utilisateur ceux qui touchent un modèle utilisé ici.
+Partir de la version 1.6.0 ou plus récente (le schéma est passé en 1.7.0 le 2026-12-09 avec ces ajouts, non publié). Ce dépôt dépend de `^1.4.6` : lister les changements depuis cette version et signaler à l'utilisateur ceux qui touchent un modèle utilisé ici.
 
 ```prisma
 enum ArtitudeRegistrationStatus {
@@ -138,7 +138,7 @@ enum ArtitudeRegistrationStatus {
   NEEDS_REVIEW
   REJECTED
 
-  @@schema("landing")
+  @@schema("artitude")
 }
 
 enum ArtitudePublicAccess {
@@ -146,7 +146,7 @@ enum ArtitudePublicAccess {
   APPOINTMENT
   NO
 
-  @@schema("landing")
+  @@schema("artitude")
 }
 
 // Inscription au programme Artitude et suivi de la fiche Google
@@ -208,11 +208,11 @@ model ArtitudeRegistration {
 
   @@index([status])
   @@index([contactEmail])
-  @@schema("landing")
+  @@schema("artitude")
 }
 ```
 
-Ajouter aussi `registration ArtitudeRegistration?` sur `ArtitudeArtist` : c'est un champ de relation sans colonne, donc la table `ArtitudeArtist` ne change pas.
+Ajouter `"artitude"` à la liste `schemas` du `datasource` (nouveau schéma PostgreSQL, créé par `CREATE SCHEMA IF NOT EXISTS "artitude"`). Les enums et la table sont dans ce schéma, pas dans `landing`. Ajouter aussi `registration ArtitudeRegistration?` sur `ArtitudeArtist` : c'est un champ de relation sans colonne, donc la table `ArtitudeArtist` ne change pas.
 
 - [ ] **Step 2 : lancer `npm run validate` dans `../prisma-schema`**
 
