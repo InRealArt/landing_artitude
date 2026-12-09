@@ -108,6 +108,15 @@ Dans une préversion Vercel où le drapeau est activé, avec une fiche de test :
 - [ ] La fiche est visible sur la carte de la page d'accueil et sur Google Maps ; l'artiste reçoit l'e-mail de fin.
 - [ ] Supprimer la fiche de test chez Google, puis ses lignes (`ArtitudeRegistration`, `ArtitudeArtistImages`, `ArtitudeArtist`, `Artist`) et les photos R2 correspondantes (dossiers `ARTITUDE/<Prénom Nom>/` et `artists/<Prénom Nom>/`, éventuellement suffixés ; voir `photoUrls.r2Folder`).
 
+## Modèles d'e-mails Brevo (optionnels)
+
+Les e-mails de confirmation et de fiche publiée peuvent utiliser des modèles dessinés (HTML dans `templates/emails/`). Sans configuration, le code envoie les e-mails HTML en ligne actuels ; l'e-mail « en cours d'examen » et les alertes internes ne changent pas.
+
+1. Aperçu local (sans réseau ni clé) : `pnpm brevo:templates preview <dossier>`, puis ouvrir les fichiers HTML produits.
+2. Création ou mise à jour dans Brevo (lit `BREVO_API_KEY`) : `pnpm brevo:templates sync`. Le script affiche les 4 lignes `BREVO_TEMPLATE_*=<id>`. `pnpm brevo:templates list` liste les modèles existants.
+3. Coller ces lignes dans `.env.local`, puis dans les variables Vercel, et redéployer.
+4. Retour arrière : supprimer (ou vider) les variables `BREVO_TEMPLATE_*` et redéployer : les e-mails HTML en ligne reviennent. Après une modification des fichiers HTML, relancer `sync` (les identifiants ne changent pas).
+
 ## Activation
 
 1. Dérouler la checklist ci-dessus.

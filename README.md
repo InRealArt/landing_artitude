@@ -98,6 +98,7 @@ pnpm dev
 | `CRON_SECRET` | Protège `/api/cron/registrations` | `.env.local` |
 | `NEXT_PUBLIC_SITE_URL` | URL publique, utilisée dans les liens des e-mails | `.env.local` |
 | `BREVO_SENDER_EMAIL`, `ALERT_RECIPIENT_EMAIL`, `LISTING_CONTACT_EMAIL` | Expéditeur, destinataire des alertes, contact de restitution (valeurs par défaut dans le code) | `.env.local` |
+| `BREVO_TEMPLATE_CONFIRMATION_FR`, `BREVO_TEMPLATE_CONFIRMATION_EN`, `BREVO_TEMPLATE_VERIFIED_FR`, `BREVO_TEMPLATE_VERIFIED_EN` | Identifiants des modèles Brevo (optionnels : sans eux, e-mails HTML en ligne) | `.env.local` |
 
 Toutes ces variables doivent aussi être définies sur Vercel.
 
@@ -112,6 +113,7 @@ Toutes ces variables doivent aussi être définies sur Vercel.
 | `pnpm start` | Lance le site compilé |
 | `pnpm test` | Tests Vitest |
 | `pnpm registration:admin` | Sortie de `NEEDS_REVIEW` (liste, relance, clôture, rejet) |
+| `pnpm brevo:templates` | Modèles d'e-mails Brevo : `preview <dossier>`, `sync`, `list` (voir le runbook) |
 | `pnpm gmb:preflight` | Contrôles préalables Google et Brevo |
 | `pnpm gmb:live-test` | Fiche de test réelle chez Google (suivi et suppression) |
 | `pnpm update:schema:inrealart` | Met à jour `@InRealArt/prisma-schema`, remplace `prisma/schema.prisma` et régénère le client |
