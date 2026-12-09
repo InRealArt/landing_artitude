@@ -438,7 +438,7 @@ describe('correctifs de la revue finale', () => {
 describe('rappel de vérification par SMS', () => {
   const DAY = 24 * 3600_000
   // verificationExpiresAt = entrée en AWAITING_VERIFICATION + 60 jours
-  const awaiting = (daysSinceEntry: number, o: Record<string, any> = {}) =>
+  const awaiting = (daysSinceEntry: number, o: Record<string, any> = {}): Record<string, any> =>
     reg({
       status: 'AWAITING_VERIFICATION', verificationTokenHash: 'old-hash', verificationAttempts: 0,
       verificationExpiresAt: new Date(NOW.getTime() + (60 - daysSinceEntry) * DAY), reminderSentAt: null, gmbVerificationName: null,

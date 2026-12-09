@@ -1,7 +1,7 @@
 /**
- * Modèles d'e-mails transactionnels Brevo (confirmation et fiche publiée, FR/EN).
+ * Modèles d'e-mails transactionnels Brevo (confirmation, vérification par SMS et fiche publiée, FR/EN).
  *
- *   pnpm brevo:templates preview <dossier>   rend les 4 modèles avec des valeurs d'exemple (local, sans réseau)
+ *   pnpm brevo:templates preview <dossier>   rend les 6 modèles avec des valeurs d'exemple (local, sans réseau)
  *   pnpm brevo:templates sync                crée ou met à jour les modèles dans Brevo, affiche les variables d'environnement
  *   pnpm brevo:templates list                liste les modèles Brevo existants
  *
@@ -20,6 +20,8 @@ type Template = { file: string; name: string; subject: string; env: string }
 const TEMPLATES: Template[] = [
   { file: 'confirmation.fr.html', name: 'Artitude - Confirmation (FR)', subject: fr.registration.emails.confirmation.subject, env: 'BREVO_TEMPLATE_CONFIRMATION_FR' },
   { file: 'confirmation.en.html', name: 'Artitude - Confirmation (EN)', subject: en.registration.emails.confirmation.subject, env: 'BREVO_TEMPLATE_CONFIRMATION_EN' },
+  { file: 'verification.fr.html', name: 'Artitude - Vérification (FR)', subject: fr.registration.emails.verificationRequest.subject, env: 'BREVO_TEMPLATE_VERIFICATION_FR' },
+  { file: 'verification.en.html', name: 'Artitude - Vérification (EN)', subject: en.registration.emails.verificationRequest.subject, env: 'BREVO_TEMPLATE_VERIFICATION_EN' },
   { file: 'verified.fr.html', name: 'Artitude - Fiche publiée (FR)', subject: fr.registration.emails.verified.subject, env: 'BREVO_TEMPLATE_VERIFIED_FR' },
   { file: 'verified.en.html', name: 'Artitude - Fiche publiée (EN)', subject: en.registration.emails.verified.subject, env: 'BREVO_TEMPLATE_VERIFIED_EN' },
 ]
@@ -28,6 +30,7 @@ const SAMPLE_PARAMS: Record<string, string> = {
   FIRST_NAME: 'Camille',
   BUSINESS_NAME: 'Atelier Camille Durand',
   CONFIRM_URL: 'https://artitude.example/fr/inscription/confirmer?token=exemple-de-jeton',
+  VERIFY_URL: 'https://artitude.example/fr/inscription/verification?token=exemple-de-jeton',
   DAYS: '7',
   MAPS_URL: 'https://maps.google.com/?cid=1234567890',
   CONTACT_EMAIL: 'contact@example.com',
@@ -86,6 +89,7 @@ async function preview(dir: string | undefined): Promise<void> {
     const html = renderTemplate(await readFile(path.join(TEMPLATES_DIR, t.file), 'utf8'), {
       ...SAMPLE_PARAMS,
       CONFIRM_URL: SAMPLE_PARAMS.CONFIRM_URL.replace('/fr/', `/${lang}/`),
+      VERIFY_URL: SAMPLE_PARAMS.VERIFY_URL.replace('/fr/', `/${lang}/`),
     })
     if (/\{\{|\}\}/.test(html)) throw new Error(`${t.file}: placeholder non remplacé`)
     await writeFile(path.join(dir, t.file), html)
