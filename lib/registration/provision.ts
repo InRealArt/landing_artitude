@@ -140,6 +140,25 @@ export async function uploadPendingPhotos(reg: Reg): Promise<{ failed: string[] 
 }
 
 /**
+ * Lance la vérification AUTO et passe en VERIFICATION_IN_PROGRESS (atomique sur le statut). Faux si le statut a changé.
+ * Les options de Google évoluent (SMS au début, AUTO environ 30 min plus tard) : utilisé aussi depuis la page de
+ * vérification et le balayage. retry: false = un seul essai.
+ */
+export async function startAutoVerification(reg: Reg, options: { sleep?: Sleep; retry?: boolean } = {}): Promise<boolean> {
+  const name = reg.gmbLocationName
+  if (!name) return false
+  const call = () => verifyLocation(name, { method: 'AUTO', languageCode: reg.language })
+  const verification = options.retry === false ? await call() : await withRetry(call, options.sleep ?? defaultSleep)
+  return setStatus(reg, 'VERIFICATION_IN_PROGRESS', {
+    gmbVerificationName: verification.name || null,
+    gmbLastError: null,
+    gmbNextAttemptAt: null,
+    // Délai de 60 jours repris à zéro à chaque entrée (y compris après un retry admin).
+    verificationExpiresAt: new Date(Date.now() + NEVER_VERIFIED_AFTER_DAYS * DAY_MS),
+  })
+}
+
+/**
  * AUTO si Google la propose (publication sans action de l'artiste). Sinon, repli SMS : l'artiste reçoit un lien vers
  * une petite page (jeton à usage de lien, seul le hash est stocké) où Google lui envoie le code. Ni AUTO ni SMS :
  * revue manuelle.
@@ -172,14 +191,7 @@ export async function prepareVerification(reg: Reg, options: Options = {}): Prom
       await toReview(reg, 'NO_VERIFICATION_METHOD', undefined)
       return
     }
-    const verification = await withRetry(() => verifyLocation(name, { method: 'AUTO', languageCode: reg.language }), sleep)
-    await setStatus(reg, 'VERIFICATION_IN_PROGRESS', {
-      gmbVerificationName: verification.name || null,
-      gmbLastError: null,
-      gmbNextAttemptAt: null,
-      // Délai de 60 jours repris à zéro à chaque entrée (y compris après un retry admin).
-      verificationExpiresAt: new Date(Date.now() + NEVER_VERIFIED_AFTER_DAYS * DAY_MS),
-    })
+    await startAutoVerification(reg, { sleep })
   } catch (err) {
     await handleFailure(reg, err, options)
   }

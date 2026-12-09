@@ -2,7 +2,7 @@ import { prisma } from '@/lib/prisma'
 import { GmbApiError, completeVerification, fetchVerificationOptions, verifyLocation } from '@/lib/gmb/api'
 import { MAX_VERIFICATION_OPERATIONS } from './config'
 import { alertTeam, sendPendingReviewEmail, type AlertKind } from './notify'
-import { finalizeIfVerified, logFailure, setStatus } from './provision'
+import { finalizeIfVerified, logFailure, setStatus, startAutoVerification } from './provision'
 import { hashToken } from './tokens'
 
 /**
@@ -21,7 +21,7 @@ type Reg = NonNullable<Awaited<ReturnType<typeof prisma.artitudeRegistration.fin
 export type VerificationState = 'START' | 'ENTER_CODE' | 'DONE' | 'EXPIRED' | 'INVALID' | 'TOO_MANY'
 export type VerificationContext = { state: VerificationState; businessName?: string; maskedPhone?: string }
 
-export type StartOutcome = 'SENT' | 'NO_SMS_OPTION' | 'TOO_MANY_ATTEMPTS' | 'EXPIRED' | 'INVALID' | 'ALREADY_DONE' | 'ERROR'
+export type StartOutcome = 'SENT' | 'AUTO_STARTED' | 'NO_SMS_OPTION' | 'TOO_MANY_ATTEMPTS' | 'EXPIRED' | 'INVALID' | 'ALREADY_DONE' | 'ERROR'
 export type SubmitOutcome =
   | 'COMPLETED' | 'WRONG_CODE' | 'INVALID_CODE_FORMAT' | 'NOT_STARTED' | 'TOO_MANY_ATTEMPTS'
   | 'EXPIRED' | 'INVALID' | 'ALREADY_DONE' | 'ERROR'
@@ -133,9 +133,13 @@ export async function startVerification(token: string): Promise<{ outcome: Start
 
   try {
     const options = await fetchVerificationOptions(reg.gmbLocationName, reg.language)
+    // Les options évoluent : AUTO (publication sans code) peut être apparue depuis l'e-mail et prime sur le SMS.
+    if (options.some((o) => o.verificationMethod === 'AUTO')) {
+      return { outcome: (await startAutoVerification(reg)) ? 'AUTO_STARTED' : 'ALREADY_DONE' }
+    }
     const sms = options.find((o) => o.verificationMethod === 'SMS' && o.phoneNumber)
     if (!sms?.phoneNumber) {
-      await escalate(reg, 'NO_VERIFICATION_METHOD')
+      // Les options évoluent : ne pas escalader, l'artiste peut réessayer plus tard (le plafond d'opérations s'applique).
       return { outcome: 'NO_SMS_OPTION' }
     }
     const verification = await verifyLocation(reg.gmbLocationName, {

@@ -57,6 +57,9 @@ export default function VerifyListing({ dict, token, contactEmail }: { dict: Tex
         setScreen('ENTER_CODE')
         if (resend) setNotice('resent')
         break
+      case 'AUTO_STARTED':
+        setScreen('SUCCESS')
+        break
       case 'NO_SMS_OPTION':
         setScreen('NO_SMS')
         break
@@ -183,6 +186,12 @@ export default function VerifyListing({ dict, token, contactEmail }: { dict: Tex
       )}
 
       {final[screen] && <p role="status" className="font-sans text-base">{fill(final[screen]!)}</p>}
+
+      {screen === 'NO_SMS' && (
+        <div className="mt-8">
+          <Button variant="cta" onClick={() => setScreen('START')}>{dict.retry}</Button>
+        </div>
+      )}
 
       <p id="verification-notice" role="alert" aria-live="assertive" className="font-sans text-sm mt-6 min-h-5">
         {notice ? noticeText[notice] : ''}

@@ -1,11 +1,11 @@
 import { prisma } from '@/lib/prisma'
-import { GmbApiError } from '@/lib/gmb/api'
+import { GmbApiError, fetchVerificationOptions } from '@/lib/gmb/api'
 import { deleteR2Keys } from '@/lib/r2-client'
 import { DAILY_CREATION_CAP, NEVER_VERIFIED_AFTER_DAYS, PURGE_AFTER_DAYS, RETRY_WINDOW_DAYS, VERIFICATION_REMINDER_AFTER_DAYS } from './config'
 import { alertTeam, sendPendingReviewEmail, sendVerificationRequestEmail, type AlertKind } from './notify'
 import { createToken } from './tokens'
 import { artistPrefix, photoPrefix, purgeNotAfter, r2FolderOf, recordedR2Keys } from './r2-folder'
-import { finalizeIfVerified, provisionRegistration } from './provision'
+import { finalizeIfVerified, provisionRegistration, startAutoVerification } from './provision'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const BATCH_LIMIT = 50
@@ -24,6 +24,8 @@ export type SweepReport = {
   neverVerified: number
   /** Rappels de vérification par SMS envoyés pendant ce passage. */
   reminded: number
+  /** Demandes en AWAITING_VERIFICATION (SMS jamais demandé) pour lesquelles AUTO est apparue et a été lancée. */
+  autoStarted: number
   dailyCapAlert: boolean
   /** Une alerte GOOGLE_AUTH a été envoyée pendant ce passage (jeton OAuth refusé). */
   authAlert: boolean
@@ -202,6 +204,34 @@ async function checkVerifications(now: Date, report: SweepReport, auth: Auth): P
 }
 
 /**
+ * Les options de vérification évoluent (SMS au début, AUTO environ 30 min plus tard) : pour les demandes en attente
+ * dont l'artiste n'a jamais demandé le SMS, lance AUTO dès qu'elle est proposée. Une erreur Google n'arrête pas le lot.
+ */
+async function startAutoWhenAvailable(report: SweepReport, auth: Auth): Promise<void> {
+  const regs = await prisma.artitudeRegistration.findMany({
+    where: { status: 'AWAITING_VERIFICATION', gmbVerificationName: null },
+    take: BATCH_LIMIT,
+  })
+  for (const reg of regs) {
+    if (auth.failed) break
+    await guarded(report, 'auto verification', async () => {
+      if (!reg.gmbLocationName) return
+      try {
+        const options = await fetchVerificationOptions(reg.gmbLocationName, reg.language)
+        if (!options.some((o) => o.verificationMethod === 'AUTO')) return
+        if (await startAutoVerification(reg, { retry: false })) report.autoStarted++
+      } catch (err) {
+        if (err instanceof GmbApiError && err.auth) {
+          await auth.notify(reg)
+          return
+        }
+        throw err
+      }
+    })
+  }
+}
+
+/**
  * Un seul rappel pour les demandes en AWAITING_VERIFICATION dont l'artiste n'a pas lancé le SMS depuis 3 jours.
  * L'entrée en AWAITING est datée par verificationExpiresAt (= entrée + 60 jours). Le jeton clair n'étant pas stocké,
  * le rappel porte un nouveau jeton (l'ancien lien cesse de fonctionner). Si l'envoi échoue, l'ancien jeton est
@@ -246,7 +276,7 @@ export async function runDailySweep(
   const startedAt = clock()
   const budget = options.retryBudgetMs ?? RETRY_BUDGET_MS
   const outOfBudget = () => clock() - startedAt >= budget
-  const report: SweepReport = { retried: 0, escalated: 0, purged: 0, verified: 0, neverVerified: 0, reminded: 0, dailyCapAlert: false, authAlert: false, errors: 0 }
+  const report: SweepReport = { retried: 0, escalated: 0, purged: 0, verified: 0, neverVerified: 0, reminded: 0, autoStarted: 0, dailyCapAlert: false, authAlert: false, errors: 0 }
   const auth: Auth = {
     failed: false,
     notify: async (reg) => {
@@ -260,6 +290,7 @@ export async function runDailySweep(
     ['escalation', () => escalatePersistentFailures(now, report)],
     ['purge', () => purgePending(now, report)],
     ['verifications', () => checkVerifications(now, report, auth)],
+    ['auto verification', () => startAutoWhenAvailable(report, auth)],
     ['verification reminders', () => remindVerifications(now, report)],
     ['daily cap', () => alertIfCapBlocked(now, report)],
     // Les relances (longues) passent en dernier : elles ne doivent jamais empêcher la purge ni les contrôles.

@@ -159,13 +159,47 @@ describe('startVerification', () => {
     expect(row().verificationAttempts).toBe(2)
   })
 
-  test('option SMS absente : NEEDS_REVIEW NO_VERIFICATION_METHOD, alerte, aucun envoi', async () => {
-    h.fetchVerificationOptions.mockResolvedValue([{ verificationMethod: 'EMAIL' }, { verificationMethod: 'SMS' }])
+  test('ni AUTO ni SMS : NO_SMS_OPTION, aucun envoi, la demande reste en attente (réessai possible), opération comptée', async () => {
+    h.fetchVerificationOptions.mockResolvedValue([{ verificationMethod: 'EMAIL' }, { verificationMethod: 'SMS' }, { verificationMethod: 'OFFLINE_VIDEO' }])
     expect(await startVerification(TOKEN)).toEqual({ outcome: 'NO_SMS_OPTION' })
     expect(h.verifyLocation).not.toHaveBeenCalled()
-    expect(row().status).toBe('NEEDS_REVIEW')
-    expect(row().reviewReason).toBe('NO_VERIFICATION_METHOD')
-    expect(h.alertTeam).toHaveBeenCalledWith('NO_VERIFICATION_METHOD', expect.anything(), undefined)
+    expect(row().status).toBe('AWAITING_VERIFICATION')
+    expect(row().verificationAttempts).toBe(1)
+    expect(h.alertTeam).not.toHaveBeenCalled()
+  })
+
+  test('AUTO apparue (SMS disparu) : AUTO lancée, aucun SMS, VERIFICATION_IN_PROGRESS, expiration +60 j', async () => {
+    h.fetchVerificationOptions.mockResolvedValue([{ verificationMethod: 'AUTO' }, { verificationMethod: 'OFFLINE_VIDEO' }])
+    expect(await startVerification(TOKEN)).toEqual({ outcome: 'AUTO_STARTED' })
+    expect(h.verifyLocation).toHaveBeenCalledTimes(1)
+    expect(h.verifyLocation).toHaveBeenCalledWith('locations/123', { method: 'AUTO', languageCode: 'fr' })
+    expect(row().status).toBe('VERIFICATION_IN_PROGRESS')
+    expect(row().gmbVerificationName).toBe('locations/123/verifications/9')
+    expect(row().verificationAttempts).toBe(1)
+    const days = (row().verificationExpiresAt.getTime() - Date.now()) / 86_400_000
+    expect(days).toBeGreaterThan(59.9)
+    expect(row().isActive).toBeUndefined()
+  })
+
+  test('AUTO prime sur SMS quand les deux sont proposés', async () => {
+    h.fetchVerificationOptions.mockResolvedValue([smsOption, { verificationMethod: 'AUTO' }])
+    expect(await startVerification(TOKEN)).toEqual({ outcome: 'AUTO_STARTED' })
+    expect(h.verifyLocation.mock.calls[0][1].method).toBe('AUTO')
+  })
+
+  test('AUTO : le plafond d’opérations s’applique, Google non appelé', async () => {
+    row().verificationAttempts = 10
+    h.fetchVerificationOptions.mockResolvedValue([{ verificationMethod: 'AUTO' }])
+    expect(await startVerification(TOKEN)).toEqual({ outcome: 'TOO_MANY_ATTEMPTS' })
+    expect(h.verifyLocation).not.toHaveBeenCalled()
+  })
+
+  test('SMS déjà lancé puis AUTO apparue : le code saisi reste valable (submitCode inchangé)', async () => {
+    row().gmbVerificationName = 'locations/123/verifications/9'
+    h.fetchVerificationOptions.mockResolvedValue([{ verificationMethod: 'AUTO' }])
+    expect((await loadVerificationContext(TOKEN)).state).toBe('ENTER_CODE')
+    expect((await submitCode(TOKEN, '123456')).outcome).toBe('COMPLETED')
+    expect(h.fetchVerificationOptions).not.toHaveBeenCalled()
   })
 
   test('plafond de 10 opérations : TOO_MANY_ATTEMPTS, NEEDS_REVIEW, alerte, Google non appelé', async () => {

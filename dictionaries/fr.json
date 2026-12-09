@@ -514,7 +514,7 @@
             "expired": "Ce lien a expiré. Contactez-nous à {email}, nous vous aiderons.",
             "invalid": "Ce lien n'est pas valide. Si vous pensez qu'il s'agit d'une erreur, contactez-nous à {email}.",
             "tooMany": "Trop de tentatives : notre équipe prend le relais et reviendra vers vous par e-mail. Vous pouvez aussi nous écrire à {email}.",
-            "noSms": "Google ne propose pas l'envoi de SMS pour cette fiche : notre équipe vous contactera par e-mail. Vous pouvez aussi nous écrire à {email}.",
+            "noSms": "Nous n'avons pas pu lancer la vérification pour l'instant. Réessayez dans une heure ou écrivez-nous à {email}.",
             "error": "Une erreur est survenue. Veuillez réessayer dans quelques instants."
         }
     }

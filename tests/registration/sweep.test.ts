@@ -37,7 +37,7 @@ const h = vi.hoisted(() => {
   }
   return {
     rows, prismaMock,
-    provisionRegistration: vi.fn(), finalizeIfVerified: vi.fn(),
+    provisionRegistration: vi.fn(), finalizeIfVerified: vi.fn(), startAutoVerification: vi.fn(), fetchVerificationOptions: vi.fn(),
     deleteR2Keys: vi.fn(), alertTeam: vi.fn(), sendPendingReviewEmail: vi.fn(), sendVerificationRequestEmail: vi.fn(),
   }
 })
@@ -45,8 +45,12 @@ const h = vi.hoisted(() => {
 vi.mock('@/lib/prisma', () => ({ prisma: h.prismaMock }))
 vi.mock('@/lib/r2-client', () => ({ deleteR2Keys: h.deleteR2Keys }))
 vi.mock('@/lib/registration/provision', () => ({
-  provisionRegistration: h.provisionRegistration, finalizeIfVerified: h.finalizeIfVerified,
+  provisionRegistration: h.provisionRegistration, finalizeIfVerified: h.finalizeIfVerified, startAutoVerification: h.startAutoVerification,
 }))
+vi.mock('@/lib/gmb/api', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/gmb/api')>('@/lib/gmb/api')
+  return { GmbApiError: actual.GmbApiError, fetchVerificationOptions: h.fetchVerificationOptions }
+})
 vi.mock('@/lib/registration/notify', () => ({
   alertTeam: h.alertTeam, sendPendingReviewEmail: h.sendPendingReviewEmail, sendVerificationRequestEmail: h.sendVerificationRequestEmail,
 }))
@@ -84,6 +88,11 @@ beforeEach(() => {
   h.alertTeam.mockResolvedValue(undefined)
   h.sendPendingReviewEmail.mockResolvedValue(undefined)
   h.sendVerificationRequestEmail.mockResolvedValue(undefined)
+  h.fetchVerificationOptions.mockResolvedValue([])
+  h.startAutoVerification.mockImplementation(async (r: any) => {
+    r.status = 'VERIFICATION_IN_PROGRESS'
+    return true
+  })
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
@@ -495,5 +504,64 @@ describe('rappel de vérification par SMS', () => {
     expect(r.status).toBe('NEEDS_REVIEW')
     expect(r.reviewReason).toBe('NEVER_VERIFIED')
     expect(h.sendVerificationRequestEmail).not.toHaveBeenCalled()
+  })
+})
+
+describe('AUTO apparue après coup (SMS jamais demandé)', () => {
+  const waiting = (o: Record<string, any> = {}): Record<string, any> =>
+    reg({
+      status: 'AWAITING_VERIFICATION', verificationTokenHash: 'h', verificationAttempts: 0, gmbVerificationName: null,
+      gmbLocationName: 'locations/1', verificationExpiresAt: new Date(NOW.getTime() + 59 * 24 * 3600_000), reminderSentAt: null, ...o,
+    })
+
+  test('AUTO proposée : lancée, VERIFICATION_IN_PROGRESS, comptée dans autoStarted', async () => {
+    const r = waiting()
+    h.fetchVerificationOptions.mockResolvedValue([{ verificationMethod: 'AUTO' }, { verificationMethod: 'OFFLINE_VIDEO' }])
+    const report = await runDailySweep(NOW)
+    expect(h.fetchVerificationOptions).toHaveBeenCalledWith('locations/1', 'fr')
+    expect(h.startAutoVerification).toHaveBeenCalledTimes(1)
+    expect(r.status).toBe('VERIFICATION_IN_PROGRESS')
+    expect(report.autoStarted).toBe(1)
+  })
+
+  test('AUTO toujours absente : rien ne change', async () => {
+    const r = waiting()
+    h.fetchVerificationOptions.mockResolvedValue([{ verificationMethod: 'SMS', phoneNumber: '+33600000000' }])
+    const report = await runDailySweep(NOW)
+    expect(h.startAutoVerification).not.toHaveBeenCalled()
+    expect(r.status).toBe('AWAITING_VERIFICATION')
+    expect(report.autoStarted).toBe(0)
+  })
+
+  test('SMS déjà demandé : Google non interrogé', async () => {
+    waiting({ gmbVerificationName: 'locations/1/verifications/2' })
+    await runDailySweep(NOW)
+    expect(h.fetchVerificationOptions).not.toHaveBeenCalled()
+  })
+
+  test('erreur Google sur une demande : les autres sont traitées, erreur comptée', async () => {
+    const first = waiting()
+    const second = waiting({ gmbLocationName: 'locations/2' })
+    h.fetchVerificationOptions.mockImplementation(async (name: string) => {
+      if (name === 'locations/1') throw new GmbApiError('boom', 503, '')
+      return [{ verificationMethod: 'AUTO' }]
+    })
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const report = await runDailySweep(NOW)
+    spy.mockRestore()
+    expect(first.status).toBe('AWAITING_VERIFICATION')
+    expect(second.status).toBe('VERIFICATION_IN_PROGRESS')
+    expect(report.errors).toBe(1)
+    expect(report.autoStarted).toBe(1)
+  })
+
+  test('jeton OAuth refusé : une seule alerte GOOGLE_AUTH, lot interrompu', async () => {
+    waiting()
+    waiting({ gmbLocationName: 'locations/2' })
+    h.fetchVerificationOptions.mockRejectedValue(new GmbApiError('auth', 401, '', false, true))
+    const report = await runDailySweep(NOW)
+    expect(h.fetchVerificationOptions).toHaveBeenCalledTimes(1)
+    expect(h.alertTeam.mock.calls.filter((c) => c[0] === 'GOOGLE_AUTH')).toHaveLength(1)
+    expect(report.authAlert).toBe(true)
   })
 })

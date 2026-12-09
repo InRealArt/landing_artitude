@@ -494,7 +494,7 @@
             "expired": "This link has expired. Contact us at {email} and we will help you.",
             "invalid": "This link is not valid. If you think this is a mistake, contact us at {email}.",
             "tooMany": "Too many attempts: our team will take over and get back to you by e-mail. You can also write to us at {email}.",
-            "noSms": "Google does not offer SMS verification for this listing: our team will contact you by e-mail. You can also write to us at {email}.",
+            "noSms": "We could not start the verification right now. Please try again in an hour or write to us at {email}.",
             "error": "Something went wrong. Please try again in a few moments."
         }
     }
