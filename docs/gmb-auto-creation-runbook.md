@@ -31,7 +31,7 @@ Sortie de `NEEDS_REVIEW` : uniquement vers `CONFIRMED` (retry), `VERIFIED` (clos
 | `GOOGLE_DUPLICATE` | Une fiche équivalente existe déjà chez Google (nom normalisé, code postal et numéro de rue identiques). |
 | `NO_VERIFICATION_METHOD` | Google ne propose pas `AUTO` pour cette fiche. |
 | `GOOGLE_REJECTED` | Google a refusé la demande de façon définitive (erreur non réessayable). Le détail figure dans l'alerte et dans `gmbLastError`. |
-| `PERSISTENT_FAILURE` | Échecs réessayables depuis plus de 7 jours après la confirmation. |
+| `PERSISTENT_FAILURE` | 7 échecs réessayables (un par passage quotidien, soit environ 7 jours). Le compteur est remis à zéro par `retry`. |
 | `NEVER_VERIFIED` | Aucune publication 60 jours après la création de la fiche. Rien n'est supprimé chez Google. |
 
 ## Alertes et commandes
@@ -48,19 +48,20 @@ pnpm registration:admin reject <id> <motif>
 ```
 
 - `list` : demandes en `NEEDS_REVIEW` (id, raison, atelier, ville, artiste oui/non, fiche oui/non).
-- `retry` : remet la demande en `CONFIRMED` (compteurs, verrou et erreur remis à zéro) et relance la création. Si l'`ArtitudeArtist` n'existe pas encore, `--link-artist <n>` rattache l'`Artist` existant `n`, `--new-artist` en crée un nouveau. `--skip-duplicate-check` saute la recherche de doublon Google.
+- `retry` : remet la demande en `CONFIRMED` (compteurs, verrou et erreur remis à zéro) et relance la création. Si l'`ArtitudeArtist` n'existe pas encore, `--link-artist <n>` rattache l'`Artist` existant `n`, `--new-artist` en crée un nouveau. `--skip-duplicate-check` saute la recherche de doublon Google. `--link-artist` et `--new-artist` sont refusés avec une erreur claire si la demande a déjà un `ArtitudeArtist`. `retry` remet aussi à zéro le délai de 60 jours de vérification.
 - `close-verified` : la fiche a été publiée à la main ; enregistre l'URL (https obligatoire) et passe en `VERIFIED`. Exige un `ArtitudeArtist` (lancer d'abord `retry` avec `--link-artist` ou `--new-artist` sinon).
 - `reject` : clôture en `REJECTED` avec le motif.
 
 | Alerte | Signification | Action |
 |---|---|---|
-| `NAME_MATCH` | Homonyme d'un `Artist` existant. | Vérifier s'il s'agit de la même personne. Même personne : `retry <id> --link-artist <n>`. Personne différente : `retry <id> --new-artist`. Sinon `reject`. |
-| `CLOSED_TO_PUBLIC` | Atelier fermé au public, aucune fiche créée pour ne pas publier une adresse privée. | Normalement `reject <id> <motif>`. Si l'artiste accepte une fiche publique : `retry <id>`. |
+| `NAME_MATCH` | Homonyme d'un `Artist` existant. | Vérifier s'il s'agit de la même personne. Même personne : `retry <id> --link-artist <n>`. Personne différente : `retry <id> --new-artist`. Sinon `reject`. `--link-artist` est **refusé** si l'`ArtitudeArtist` de cet `Artist` a déjà une URL Google (pas de seconde fiche pour un artiste déjà inscrit) : utiliser alors `close-verified <id> <url>` ou `reject`. |
+| `CLOSED_TO_PUBLIC` | Atelier fermé au public, aucune fiche créée pour ne pas publier une adresse privée. | Normalement `reject <id> <motif>`. Ne **jamais** lancer `retry` sans l'accord écrit de l'artiste pour une fiche publique : la fiche publierait l'adresse de son atelier. |
 | `GOOGLE_DUPLICATE` | Fiche déjà présente chez Google. | Contacter l'artiste pour obtenir l'accès à sa fiche. Fiche reprise à la main : `close-verified <id> <url>`. Faux positif : `retry <id> --skip-duplicate-check`. Sinon `reject`. |
 | `NO_VERIFICATION_METHOD` | Google ne propose pas `AUTO` (la fiche existe chez Google). | Vérifier la fiche depuis l'interface Google puis `close-verified <id> <url>` ; ou `retry <id>` pour redemander la vérification plus tard. |
 | `GOOGLE_REJECTED` | Refus définitif de Google (détail dans l'alerte). | Corriger la cause (adresse, catégorie, contenu) ; `retry <id>` ; ou création à la main avec l'Excel joint puis `close-verified` ; ou `reject`. |
 | `PERSISTENT_FAILURE` | Échec depuis plus de 7 jours. | Chercher la cause (quota, jeton, panne Google), corriger, puis `retry <id>` ; ou création à la main avec l'Excel puis `close-verified`. |
 | `NEVER_VERIFIED` | 60 jours sans publication. | Regarder la fiche dans l'interface Google. Publiée : `close-verified <id> <url>`. Sinon `retry <id>` ou `reject`. Supprimer à la main la fiche chez Google si l'inscription est rejetée. |
+| `GOOGLE_AUTH` | Jeton OAuth Google refusé (`invalid_grant`, client révoqué). Une alerte par passage ; aucune demande n'est déplacée, aucun compteur n'avance. | Renouveler `GOOGLE_REFRESH_TOKEN` (et redéployer). Les demandes repartent seules au passage suivant. Pas de commande. |
 | `DAILY_CAP` | 50 créations atteintes sur 24 h, des demandes attendent. | Information : la demande reste `CONFIRMED` et repart d'elle-même au passage suivant. Vérifier l'absence d'abus. Pas de commande. |
 | `PHOTO_REJECTED` | Photos refusées par Google après publication (liste des URL dans l'alerte). | L'inscription est déjà `VERIFIED`. Ajouter les photos à la main dans l'interface Google. Pas de commande. |
 
@@ -84,7 +85,6 @@ Procédure manuelle, depuis l'interface Google Business Profile : l'artiste écr
 
 ### À traiter avant l'activation en production
 
-- Mettre en cache la route publique de la carte `/api/gmb/locations`.
 - La commande `registration:admin retry` doit afficher le statut final (aujourd'hui elle affiche seulement « Relance effectuée. »). En attendant, relancer `list` pour voir le résultat.
 - Renseigner `NEXT_PUBLIC_TURNSTILE_SITE_KEY` quand le drapeau est activé : sans clé, le script Turnstile n'est pas chargé et les soumissions sont refusées.
 - Un doublon peut apparaître chez Google si une création expire côté site alors que Google l'a bien traitée : supprimer la fiche en trop dans l'interface Google.

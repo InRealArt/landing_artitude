@@ -289,3 +289,43 @@ describe('routes', () => {
     }
   })
 })
+
+describe('journaux sans adresse e-mail', () => {
+  const logged = () => JSON.stringify((console.error as any).mock.calls)
+  const LEAK = new Error('failure for ada@example.com token=abc')
+
+  test('échec e-mail à la soumission', async () => {
+    sendConfirmationEmail.mockRejectedValueOnce(LEAK)
+    const p = parsed()
+    await expect(submitRegistration(p.data, p.photos)).rejects.toMatchObject({ code: 'EMAIL_FAILED' })
+    expect((console.error as any).mock.calls.length).toBeGreaterThan(0)
+    expect(logged()).not.toMatch(/ada@example\.com|token=abc/)
+  })
+
+  test('échec du nettoyage R2', async () => {
+    uploadToR2.mockRejectedValueOnce(new Error('r2 ada@example.com'))
+    deleteR2Prefix.mockRejectedValue(LEAK)
+    const p = parsed()
+    await expect(submitRegistration(p.data, p.photos)).rejects.toThrow()
+    expect(logged()).toContain('R2 cleanup failed')
+    expect(logged()).not.toMatch(/ada@example\.com|token=abc/)
+  })
+
+  test('échec du renvoi', async () => {
+    rows.push({
+      id: 1, publicId: 'p', contactEmail: 'ada@example.com', status: 'PENDING_CONFIRMATION', language: 'fr',
+      confirmationSentAt: new Date(NOW.getTime() - 11 * 60000), createdAt: new Date(),
+    })
+    sendConfirmationEmail.mockRejectedValueOnce(LEAK)
+    await resendConfirmation('ada@example.com')
+    expect(logged()).toContain('failed')
+    expect(logged()).not.toMatch(/ada@example\.com|token=abc/)
+  })
+
+  test('exception de la route register', async () => {
+    verifyTurnstile.mockRejectedValueOnce(LEAK)
+    const res = await register(req('/api/artitude/register', { method: 'POST', body: form() }))
+    expect(res.status).toBe(500)
+    expect(logged()).not.toMatch(/ada@example\.com|token=abc/)
+  })
+})

@@ -44,7 +44,7 @@ async function issueConfirmation(reg: Parameters<typeof sendConfirmationEmail>[0
     await sendConfirmationEmail(reg, token)
   } catch (err) {
     // Jamais d'adresse ni de jeton dans les journaux.
-    console.error('[registration] confirmation email failed:', err instanceof Error ? err.message : 'unknown error')
+    console.error('[registration] confirmation email failed:', err instanceof Error ? err.name : 'unknown error')
     throw new EmailFailedError(err)
   }
   await prisma.artitudeRegistration.update({ where: { id: reg.id }, data: { confirmationSentAt: new Date() } })
@@ -145,7 +145,7 @@ export async function submitRegistration(input: RegistrationInput, photos: Photo
   try {
     await sendConfirmationEmail(row, token)
   } catch (err) {
-    console.error('[registration] confirmation email failed:', err instanceof Error ? err.message : 'unknown error')
+    console.error('[registration] confirmation email failed:', err instanceof Error ? err.name : 'unknown error')
     throw new EmailFailedError(err)
   }
   await prisma.artitudeRegistration.update({ where: { id: row.id }, data: { confirmationSentAt: new Date() } })
@@ -157,7 +157,7 @@ async function cleanup(prefixes: string[]): Promise<void> {
     try {
       await deleteR2Prefix(p)
     } catch (err) {
-      console.error('[registration] R2 cleanup failed:', err instanceof Error ? err.message : 'unknown error')
+      console.error('[registration] R2 cleanup failed:', err instanceof Error ? err.name : 'unknown error')
     }
   }
 }
@@ -176,6 +176,6 @@ export async function resendConfirmation(email: string): Promise<void> {
     if (sentAt && Date.now() - sentAt.getTime() < RESEND_MIN_INTERVAL_MINUTES * 60_000) return
     await issueConfirmation(reg, true)
   } catch (err) {
-    console.error('[registration] resend failed:', err instanceof Error ? err.message : 'unknown error')
+    console.error('[registration] resend failed:', err instanceof Error ? err.name : 'unknown error')
   }
 }

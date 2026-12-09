@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
     if (e instanceof EmailFailedError) {
       return NextResponse.json({ error: 'EMAIL_FAILED' }, { status: 502 })
     }
-    console.error('[artitude/register] exception:', e instanceof Error ? e.message : 'unknown error')
+    console.error('[artitude/register] exception:', e instanceof Error ? e.name : 'unknown error')
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }

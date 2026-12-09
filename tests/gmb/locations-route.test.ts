@@ -37,6 +37,21 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(() => { throw new Error('no network') }))
 })
 
+describe('cache', () => {
+  const CC = 'public, s-maxage=300, stale-while-revalidate=3600'
+  test('réponse nominale: Cache-Control public', async () => {
+    h.findMany.mockResolvedValue([reg(1)])
+    const res = await GET({ nextUrl: new URL('http://localhost/api/gmb/locations?locale=fr') } as any)
+    expect(res.headers.get('Cache-Control')).toBe(CC)
+  })
+  test('repli après erreur base: Cache-Control public aussi', async () => {
+    h.findMany.mockRejectedValue(new Error('db'))
+    const res = await GET({ nextUrl: new URL('http://localhost/api/gmb/locations?locale=fr') } as any)
+    expect((await res.json()).source).toBe('fallback')
+    expect(res.headers.get('Cache-Control')).toBe(CC)
+  })
+})
+
 describe('carte', () => {
   test('carte: 6 ateliers de démonstration, puis les fiches VERIFIED avec coordonnées', async () => {
     h.findMany.mockResolvedValue([reg(1)])

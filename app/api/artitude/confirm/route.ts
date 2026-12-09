@@ -3,7 +3,7 @@ import { isAutoCreationEnabled } from '@/lib/registration/config'
 import { confirmRegistration } from '@/lib/registration/confirm'
 import { provisionRegistration } from '@/lib/registration/provision'
 
-export const maxDuration = 60
+export const maxDuration = 300
 
 export async function POST(req: NextRequest) {
   if (!isAutoCreationEnabled()) return NextResponse.json({ error: 'Not found' }, { status: 404 })

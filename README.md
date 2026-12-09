@@ -36,6 +36,8 @@ pnpm registration:admin close-verified <id> <url-maps-https>
 pnpm registration:admin reject <id> <motif>
 ```
 
+`<id>` est l'identifiant public de l'inscription (`publicId`, affiché par `list`), pas l'identifiant numérique.
+
 `pnpm gmb:preflight` contrôle l'accès Google (jeton, compte, catégorie, création en `validateOnly`) et les expéditeurs Brevo.
 
 **Restitution ou retrait d'une fiche (procédure manuelle) :** l'artiste écrit à `LISTING_CONTACT_EMAIL`. L'équipe transfère alors la propriété de la fiche, ou la supprime, depuis l'interface Google Business Profile. Pour un transfert, l'artiste doit disposer d'un compte Google, que l'on ne lui demande qu'à ce moment-là. Délai annoncé dans les conditions : 7 jours ouvrés.
@@ -45,7 +47,7 @@ Le détail (contrôles avant activation, retour arrière, signification des aler
 ## Fonctionnalités
 
 - **Page d'accueil multilingue** en français et en anglais (`/fr`, `/en`), avec une redirection selon la langue du navigateur (`proxy.ts`).
-- **Carte interactive des ateliers** (Leaflet et fonds de carte CARTO). Elle affiche les fiches Google Business Profile si l'API répond, sinon une liste de démonstration.
+- **Carte interactive des ateliers** (Leaflet et fonds de carte CARTO). Elle affiche une liste de démonstration, complétée par les inscriptions vérifiées (`VERIFIED`) lues dans la base de données.
 - **Formulaire d'inscription** avec envoi des photos : photo principale, au moins une photo d'intérieur et photo du propriétaire obligatoires, 1 Mo maximum par photo.
 - **Inscription à la newsletter** via Brevo.
 - **Page de mentions légales** (`/[lang]/legal-notice`).
@@ -118,7 +120,7 @@ Toutes ces variables doivent aussi être définies sur Vercel.
 
 ```text
 app/[lang]/               Pages localisées (accueil, mentions légales)
-app/api/gmb/              Inscription historique des ateliers et lecture des fiches Google
+app/api/gmb/              Inscription historique des ateliers et carte (liste de démonstration + inscriptions VERIFIED)
 app/api/artitude/         Inscription automatique : register, confirm, resend-confirmation
 app/api/cron/             Traitement quotidien des inscriptions
 lib/registration/         Parcours d'inscription, statuts, alertes, traitement quotidien

@@ -131,6 +131,8 @@ async function buildFromRegistrations(locale: string): Promise<GmbLocation[]> {
   return result
 }
 
+const CACHE_HEADERS = { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=3600' }
+
 export async function GET(req: NextRequest) {
   const locale = req.nextUrl.searchParams.get('locale') ?? 'fr'
   const demo = await buildFallback(locale)
@@ -139,8 +141,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       locations: [...demo, ...verified],
       source: verified.length > 0 ? 'mixed' : 'fallback',
-    })
+    }, { headers: CACHE_HEADERS })
   } catch {
-    return NextResponse.json({ locations: demo, source: 'fallback' })
+    return NextResponse.json({ locations: demo, source: 'fallback' }, { headers: CACHE_HEADERS })
   }
 }
