@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getAccessToken } from '@/lib/gmb-client'
+import { prisma } from '@/lib/prisma'
 import { getDictionary, hasLocale } from '@/lib/dictionaries'
 import type { GmbLocation } from '@/types/gmb'
 
@@ -72,63 +72,75 @@ async function buildFallback(locale: string): Promise<GmbLocation[]> {
   })
 }
 
-async function fetchGmbLocations(): Promise<GmbLocation[] | null> {
-  try {
-    const accountId = process.env.GOOGLE_GMB_ACCOUNT_ID
-    if (!accountId || accountId.includes('XXXXX')) return null
+type RegistrationRow = {
+  publicId: string
+  businessName: string
+  addressLine: string
+  postalCode: string
+  locality: string
+  latitude: unknown
+  longitude: unknown
+  discipline: string
+  businessDescription: string
+  websiteUri: string | null
+  photoUrls: unknown
+}
 
-    const token = await getAccessToken()
+async function buildFromRegistrations(locale: string): Promise<GmbLocation[]> {
+  const rows = (await prisma.artitudeRegistration.findMany({
+    where: { status: 'VERIFIED', latitude: { not: null }, longitude: { not: null } },
+    orderBy: { createdAt: 'asc' },
+    select: {
+      publicId: true,
+      businessName: true,
+      addressLine: true,
+      postalCode: true,
+      locality: true,
+      latitude: true,
+      longitude: true,
+      discipline: true,
+      businessDescription: true,
+      websiteUri: true,
+      photoUrls: true,
+    },
+  })) as RegistrationRow[]
 
-    const res = await fetch(
-      `https://mybusinessinformation.googleapis.com/v1/${accountId}/locations?readMask=name,title,storefrontAddress,latlng,websiteUri,categories&pageSize=10`,
-      { headers: { Authorization: `Bearer ${token}` }, next: { revalidate: 3600 } }
-    )
+  const dict = await getDictionary(hasLocale(locale) ? locale : 'fr')
+  const disciplines = dict.register.disciplines as Array<{ value: string; label: string }>
 
-    if (!res.ok) return null
-
-    const data = await res.json() as {
-      locations?: Array<{
-        name: string
-        title: string
-        storefrontAddress?: { addressLines?: string[]; locality?: string }
-        latlng?: { latitude: number; longitude: number }
-        websiteUri?: string
-        categories?: { primaryCategory?: { displayName?: string } }
-      }>
-    }
-
-    if (!data.locations?.length) return null
-
-    const validated = data.locations.filter(
-      (l) => l.latlng?.latitude && l.latlng?.longitude
-    )
-
-    if (!validated.length) return null
-
-    return validated.slice(0, 3).map((l) => ({
-      id: l.name.split('/').pop() ?? l.name,
-      title: l.title,
-      address: [
-        ...(l.storefrontAddress?.addressLines ?? []),
-        l.storefrontAddress?.locality,
-      ]
-        .filter(Boolean)
-        .join(', '),
-      city: l.storefrontAddress?.locality ?? '',
-      lat: l.latlng!.latitude,
-      lng: l.latlng!.longitude,
-      websiteUri: l.websiteUri,
-      category: l.categories?.primaryCategory?.displayName,
-    }))
-  } catch {
-    return null
+  const result: GmbLocation[] = []
+  for (const row of rows) {
+    if (row.latitude == null || row.longitude == null) continue
+    const lat = Number(row.latitude)
+    const lng = Number(row.longitude)
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue
+    const photos = (row.photoUrls ?? {}) as { cover?: string }
+    result.push({
+      id: `reg-${row.publicId}`,
+      title: row.businessName,
+      address: `${row.addressLine}, ${row.postalCode} ${row.locality}`,
+      city: row.locality,
+      lat,
+      lng,
+      websiteUri: row.websiteUri || undefined,
+      category: disciplines.find((d) => d.value === row.discipline)?.label,
+      description: row.businessDescription,
+      imageUrl: photos.cover || undefined,
+    })
   }
+  return result
 }
 
 export async function GET(req: NextRequest) {
   const locale = req.nextUrl.searchParams.get('locale') ?? 'fr'
-  const live = await fetchGmbLocations()
-  const locations = live ?? await buildFallback(locale)
-
-  return NextResponse.json({ locations, source: live ? 'gmb' : 'fallback' })
+  const demo = await buildFallback(locale)
+  try {
+    const verified = await buildFromRegistrations(locale)
+    return NextResponse.json({
+      locations: [...demo, ...verified],
+      source: verified.length > 0 ? 'mixed' : 'fallback',
+    })
+  } catch {
+    return NextResponse.json({ locations: demo, source: 'fallback' })
+  }
 }

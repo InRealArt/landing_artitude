@@ -7,6 +7,7 @@
     "build": "prisma generate && next build --webpack",
     "start": "next start",
     "test": "vitest run",
+    "registration:admin": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/registration-admin.ts",
     "gmb:live-test": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/gmb-live-test.ts",
     "gmb:preflight": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/gmb-preflight.ts",
     "lint": "next lint",
