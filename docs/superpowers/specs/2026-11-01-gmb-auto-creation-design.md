@@ -162,7 +162,7 @@ La page affiche les méthodes renvoyées par `fetchVerificationOptions` : courri
 
 **Artiste déjà connu :** aujourd'hui, le code cherche un artiste par nom et prénom, ignore silencieusement la soumission si une ligne `ArtitudeArtist` existe, et écrit les photos dans un dossier R2 calculé à partir du nom. Il faut changer ce comportement :
 
-- Les nouvelles photos vont dans un dossier unique, `ARTITUDE/<uuid>/`, afin qu'aucune soumission n'écrase celles d'un autre artiste.
+- Les nouvelles photos gardent la convention historique `ARTITUDE/<Prénom Nom>/` et `artists/<Prénom Nom>/<Prénom Nom>.webp` (nom complet en casse titre, accents conservés), pour rester cohérentes avec les artistes existants. Avant tout envoi, si l'un des deux préfixes contient déjà des objets, le dossier devient `<Prénom Nom> (xxxx)` (4 premiers caractères du `publicId`), puis `(xxxxxxxx)` (8 caractères) en cas de nouvelle collision : aucune soumission n'écrase celles d'un autre artiste ou d'un homonyme. Le dossier retenu est stocké dans `photoUrls.r2Folder` (colonne JSON, pas de changement de schéma) ; nettoyage et purge ne suppriment que ce dossier, vide à sa création, avec repli sur `<publicId>` pour les anciennes lignes.
 - Toute soumission qui passe les contrôles reçoit un e-mail de confirmation. Les contrôles ci-dessous ont lieu après le clic, pour qu'une fausse soumission ne déclenche jamais d'alerte.
 - Même e-mail avec une demande en attente : un nouveau lien est envoyé, et les données ne changent pas.
 - Même e-mail avec une demande confirmée : aucune action, et l'artiste voit le message générique.

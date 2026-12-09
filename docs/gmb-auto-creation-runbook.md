@@ -2,11 +2,15 @@
 
 Spécification : `docs/superpowers/specs/2026-11-01-gmb-auto-creation-design.md`. Ce document décrit ce qui est réellement implémenté, comment activer le parcours, le désactiver et traiter les alertes.
 
+## Stockage des photos (R2)
+
+Les photos suivent la convention historique : `ARTITUDE/<Prénom Nom>/<cover/main|exterior/1|…>.<ext>` et `artists/<Prénom Nom>/<Prénom Nom>.webp`, avec le nom complet en casse titre (accents conservés). Avant tout envoi, le site vérifie que ni `ARTITUDE/<Prénom Nom>/` ni `artists/<Prénom Nom>/` ne contient déjà d'objet ; sinon le dossier devient `<Prénom Nom> (xxxx)` (4 premiers caractères du `publicId`), puis `<Prénom Nom> (xxxxxxxx)` (8 caractères) en cas de nouvelle collision. Un artiste existant ou un homonyme n'est donc jamais écrasé. Le dossier retenu est mémorisé dans `photoUrls.r2Folder` et sert au nettoyage et à la purge des 30 jours.
+
 ## Fonctionnement en bref
 
 La vérification est entièrement automatique. Google propose la méthode `AUTO` ; le site l'appelle (`verifyLocation`) juste après la création de la fiche. La fiche devient publique environ 3 heures plus tard (`hasVoiceOfMerchant`). Le traitement quotidien (cron Vercel `0 6 * * *`, route `/api/cron/registrations`) passe alors l'inscription en `VERIFIED` et écrit l'URL Maps dans `ArtitudeArtist.googleBusinessProfileUrl`. Il n'y a ni page de vérification pour l'artiste, ni saisie de code, ni e-mail de rappel. Si Google ne propose pas `AUTO`, l'inscription passe en `NEEDS_REVIEW` avec une alerte.
 
-Le même traitement quotidien relance les créations en échec (une fois par jour pendant 7 jours), purge les inscriptions non confirmées après 30 jours (données et photos R2), signale le plafond de 50 créations par 24 h et escalade les fiches jamais publiées au bout de 60 jours. La route répond `{ skipped: true }` quand le drapeau est désactivé.
+Le même traitement quotidien relance les créations en échec (une fois par jour pendant 7 jours), purge les inscriptions non confirmées après 30 jours (données et photos R2, dossier `photoUrls.r2Folder`), signale le plafond de 50 créations par 24 h et escalade les fiches jamais publiées au bout de 60 jours. La route répond `{ skipped: true }` quand le drapeau est désactivé.
 
 ## Cycle de vie des statuts
 
@@ -100,7 +104,7 @@ Dans une préversion Vercel où le drapeau est activé, avec une fiche de test :
 - [ ] Environ 3 heures plus tard, le traitement quotidien (ou un appel manuel de la route avec `CRON_SECRET`) passe l'inscription en `VERIFIED`.
 - [ ] L'URL Maps est en base dans `ArtitudeArtist.googleBusinessProfileUrl`.
 - [ ] La fiche est visible sur la carte de la page d'accueil et sur Google Maps ; l'artiste reçoit l'e-mail de fin.
-- [ ] Supprimer la fiche de test chez Google, puis ses lignes (`ArtitudeRegistration`, `ArtitudeArtistImages`, `ArtitudeArtist`, `Artist`) et les photos R2 correspondantes.
+- [ ] Supprimer la fiche de test chez Google, puis ses lignes (`ArtitudeRegistration`, `ArtitudeArtistImages`, `ArtitudeArtist`, `Artist`) et les photos R2 correspondantes (dossiers `ARTITUDE/<Prénom Nom>/` et `artists/<Prénom Nom>/`, éventuellement suffixés ; voir `photoUrls.r2Folder`).
 
 ## Activation
 
