@@ -5,12 +5,12 @@ import { generateGmbExcel, GmbExcelData } from '@/lib/gmb-excel'
 import { uploadToR2 } from '@/lib/r2-client'
 import { addContactToBrevo } from '@/lib/brevo'
 import { escapeHtml } from '@/lib/html'
+import { validatePhotos } from '@/lib/registration/parse'
 import { prisma } from '@/lib/prisma'
 import { Prisma } from '@/src/generated/prisma/client'
 
 const BREVO_API_URL = 'https://api.brevo.com/v3/smtp/email'
 const RECIPIENT_EMAIL = 'teaminrealart@gmail.com'
-const MAX_PHOTO_SIZE = 1 * 1024 * 1024 // 1 MB
 
 function toSlug(name: string): string {
   return name
@@ -152,32 +152,9 @@ export async function POST(req: NextRequest) {
       { key: 'artwork5', file: photoArtwork5, label: 'Œuvre 5' },
     ].filter((p): p is { key: string; file: File; label: string } => p.file !== null)
 
-    const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp'])
-
-    for (const { file, label } of photos) {
-      if (file.size > MAX_PHOTO_SIZE) {
-        return NextResponse.json(
-          { error: `Photo "${label}" dépasse 1 Mo (${(file.size / 1024 / 1024).toFixed(1)} Mo)` },
-          { status: 400 }
-        )
-      }
-      // Validate magic bytes (first 4 bytes) — file.type is browser-controlled and spoofable
-      const header = Buffer.from(await file.slice(0, 4).arrayBuffer())
-      const isJpeg = header[0] === 0xff && header[1] === 0xd8
-      const isPng  = header[0] === 0x89 && header[1] === 0x50 && header[2] === 0x4e && header[3] === 0x47
-      const isWebp = header.toString('ascii', 0, 4) === 'RIFF'
-      if (!isJpeg && !isPng && !isWebp) {
-        return NextResponse.json(
-          { error: `Photo "${label}" : seuls JPEG, PNG et WebP sont acceptés` },
-          { status: 400 }
-        )
-      }
-      if (!ALLOWED_MIME.has(file.type)) {
-        return NextResponse.json(
-          { error: `Photo "${label}" : type de fichier non autorisé` },
-          { status: 400 }
-        )
-      }
+    const photoError = await validatePhotos(photos)
+    if (photoError) {
+      return NextResponse.json({ error: photoError }, { status: 400 })
     }
 
     let hours: GmbExcelData['hours'] = []
