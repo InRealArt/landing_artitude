@@ -1,0 +1,13 @@
+export const DAILY_CREATION_CAP = 50
+export const CONFIRMATION_TTL_DAYS = 7
+export const PURGE_AFTER_DAYS = 30
+export const RETRY_WINDOW_DAYS = 7
+export const RESEND_MIN_INTERVAL_MINUTES = 10
+
+export function isAutoCreationEnabled(): boolean {
+  return process.env.GMB_AUTO_CREATION_ENABLED === 'true'
+}
+
+export function siteUrl(): string {
+  return (process.env.NEXT_PUBLIC_SITE_URL ?? '').replace(/\/+$/, '')
+}
