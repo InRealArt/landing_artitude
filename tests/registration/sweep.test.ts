@@ -1,0 +1,237 @@
+import { beforeEach, describe, expect, test, vi } from 'vitest'
+
+const h = vi.hoisted(() => {
+  const rows: Array<Record<string, any>> = []
+  const time = (v: any) => (v instanceof Date ? v.getTime() : v)
+  const cond = (value: any, c: any): boolean => {
+    if (c === null) return value == null
+    if (c instanceof Date || typeof c !== 'object') return time(value) === time(c)
+    if ('in' in c) return c.in.includes(value)
+    if ('not' in c) return !cond(value, c.not)
+    return (
+      (!('lt' in c) || (value != null && time(value) < time(c.lt))) &&
+      (!('lte' in c) || (value != null && time(value) <= time(c.lte))) &&
+      (!('gte' in c) || (value != null && time(value) >= time(c.gte)))
+    )
+  }
+  const match = (r: any, where: any = {}): boolean =>
+    Object.entries(where).every(([k, v]) => (k === 'OR' ? (v as any[]).some((w) => match(r, w)) : cond(r[k], v)))
+  const prismaMock = {
+    artitudeRegistration: {
+      findMany: vi.fn(async ({ where, take }: any) => rows.filter((r) => match(r, where)).slice(0, take)),
+      findFirst: vi.fn(async ({ where }: any) => rows.find((r) => match(r, where)) ?? null),
+      count: vi.fn(async ({ where }: any) => rows.filter((r) => match(r, where)).length),
+      updateMany: vi.fn(async ({ where, data }: any) => {
+        const m = rows.filter((r) => match(r, where))
+        m.forEach((r) => Object.assign(r, data))
+        return { count: m.length }
+      }),
+      deleteMany: vi.fn(async ({ where }: any) => {
+        const m = rows.filter((r) => match(r, where))
+        m.forEach((r) => rows.splice(rows.indexOf(r), 1))
+        return { count: m.length }
+      }),
+    },
+  }
+  return {
+    rows, prismaMock,
+    provisionRegistration: vi.fn(), finalizeIfVerified: vi.fn(),
+    deleteR2Prefix: vi.fn(), alertTeam: vi.fn(), sendPendingReviewEmail: vi.fn(),
+  }
+})
+
+vi.mock('@/lib/prisma', () => ({ prisma: h.prismaMock }))
+vi.mock('@/lib/r2-client', () => ({ deleteR2Prefix: h.deleteR2Prefix }))
+vi.mock('@/lib/registration/provision', () => ({
+  provisionRegistration: h.provisionRegistration, finalizeIfVerified: h.finalizeIfVerified,
+}))
+vi.mock('@/lib/registration/notify', () => ({ alertTeam: h.alertTeam, sendPendingReviewEmail: h.sendPendingReviewEmail }))
+
+import { runDailySweep } from '@/lib/registration/sweep'
+import { GET } from '@/app/api/cron/registrations/route'
+
+const NOW = new Date('2026-12-09T06:00:00Z')
+const daysAgo = (n: number) => new Date(NOW.getTime() - n * 24 * 3600 * 1000)
+let nextId = 1
+const reg = (o: Record<string, any>) => {
+  const r = {
+    id: nextId++, publicId: 'pub-' + nextId, status: 'CONFIRMED', reviewReason: null,
+    firstName: 'A', lastName: 'B', contactEmail: 'a@b.c', language: 'fr', businessName: 'X',
+    createdAt: daysAgo(1), confirmedAt: daysAgo(1), gmbLocationName: null, gmbCreatedAt: null,
+    gmbNextAttemptAt: null, gmbLastError: null, ...o,
+  }
+  h.rows.push(r)
+  return r
+}
+
+beforeEach(() => {
+  h.rows.length = 0
+  nextId = 1
+  vi.clearAllMocks()
+  vi.useFakeTimers()
+  vi.setSystemTime(NOW)
+  vi.stubEnv('GMB_AUTO_CREATION_ENABLED', 'true')
+  vi.stubEnv('CRON_SECRET', 'topsecret')
+  h.provisionRegistration.mockResolvedValue(undefined)
+  h.finalizeIfVerified.mockResolvedValue(false)
+  h.deleteR2Prefix.mockResolvedValue(undefined)
+  h.alertTeam.mockResolvedValue(undefined)
+  h.sendPendingReviewEmail.mockResolvedValue(undefined)
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+
+const call = (auth?: string) =>
+  GET(new Request('http://x/api/cron/registrations', { headers: auth ? { authorization: auth } : {} }) as never)
+
+describe('route', () => {
+  test('sans secret: 401', async () => {
+    expect((await call()).status).toBe(401)
+    expect((await call('Bearer wrong')).status).toBe(401)
+    vi.stubEnv('CRON_SECRET', '')
+    expect((await call('Bearer ')).status).toBe(401)
+    expect(h.prismaMock.artitudeRegistration.findMany).not.toHaveBeenCalled()
+  })
+
+  test('drapeau off: aucun traitement', async () => {
+    vi.stubEnv('GMB_AUTO_CREATION_ENABLED', 'false')
+    reg({ gmbNextAttemptAt: daysAgo(0) })
+    const res = await call('Bearer topsecret')
+    expect(res.status).toBe(200)
+    expect(h.provisionRegistration).not.toHaveBeenCalled()
+    expect(h.prismaMock.artitudeRegistration.findMany).not.toHaveBeenCalled()
+  })
+
+  test('secret valide: compteurs seulement', async () => {
+    const r = reg({ gmbNextAttemptAt: daysAgo(0) })
+    const res = await call('Bearer topsecret')
+    const body = await res.json()
+    expect(res.status).toBe(200)
+    expect(body.retried).toBe(1)
+    expect(JSON.stringify(body)).not.toContain(r.publicId)
+  })
+})
+
+describe('runDailySweep', () => {
+  test('CONFIRMED échu: nouvelle tentative', async () => {
+    const due = reg({ gmbNextAttemptAt: daysAgo(0) })
+    reg({ gmbNextAttemptAt: new Date(NOW.getTime() + 3600_000) })
+    const report = await runDailySweep(NOW)
+    expect(h.provisionRegistration).toHaveBeenCalledTimes(1)
+    expect(h.provisionRegistration).toHaveBeenCalledWith(due.publicId)
+    expect(report.retried).toBe(1)
+  })
+
+  test('CONFIRMED depuis plus de 7 jours en échec: NEEDS_REVIEW, alerte PERSISTENT_FAILURE une seule fois', async () => {
+    const r = reg({ confirmedAt: daysAgo(8), gmbLastError: 'GmbApiError 503', gmbNextAttemptAt: daysAgo(0) })
+    const report = await runDailySweep(NOW)
+    expect(r.status).toBe('NEEDS_REVIEW')
+    expect(r.reviewReason).toBe('PERSISTENT_FAILURE')
+    expect(h.alertTeam).toHaveBeenCalledTimes(1)
+    expect(h.alertTeam.mock.calls[0][0]).toBe('PERSISTENT_FAILURE')
+    expect(h.provisionRegistration).not.toHaveBeenCalled()
+    expect(report.escalated).toBe(1)
+    await runDailySweep(NOW)
+    expect(h.alertTeam).toHaveBeenCalledTimes(1)
+  })
+
+  test('file bloquée par le plafond: alerte DAILY_CAP une seule par passage', async () => {
+    for (let i = 0; i < 50; i++) reg({ status: 'VERIFICATION_IN_PROGRESS', gmbLocationName: 'l/' + i, gmbCreatedAt: daysAgo(0.2) })
+    reg({ gmbNextAttemptAt: daysAgo(0) })
+    reg({ gmbNextAttemptAt: new Date(NOW.getTime() + 3600_000) })
+    const report = await runDailySweep(NOW)
+    const caps = h.alertTeam.mock.calls.filter((c) => c[0] === 'DAILY_CAP')
+    expect(caps).toHaveLength(1)
+    expect(report.dailyCapAlert).toBe(true)
+  })
+
+  test('sous le plafond: pas d alerte DAILY_CAP', async () => {
+    reg({ status: 'VERIFICATION_IN_PROGRESS', gmbLocationName: 'l/1', gmbCreatedAt: daysAgo(0.2) })
+    reg({ gmbNextAttemptAt: daysAgo(0) })
+    await runDailySweep(NOW)
+    expect(h.alertTeam).not.toHaveBeenCalled()
+  })
+
+  test('PENDING_CONFIRMATION depuis 30 jours: ligne et photos R2 supprimées', async () => {
+    const r = reg({ status: 'PENDING_CONFIRMATION', createdAt: daysAgo(30), confirmedAt: null })
+    const report = await runDailySweep(NOW)
+    expect(h.rows).toHaveLength(0)
+    expect(h.deleteR2Prefix).toHaveBeenCalledWith('ARTITUDE/' + r.publicId + '/')
+    expect(h.deleteR2Prefix).toHaveBeenCalledWith('artists/' + r.publicId + '/')
+    expect(report.purged).toBe(1)
+  })
+
+  test('PENDING_CONFIRMATION depuis 29 jours: conservé', async () => {
+    reg({ status: 'PENDING_CONFIRMATION', createdAt: daysAgo(29), confirmedAt: null })
+    await runDailySweep(NOW)
+    expect(h.rows).toHaveLength(1)
+    expect(h.deleteR2Prefix).not.toHaveBeenCalled()
+  })
+
+  test('échec R2: la ligne est conservée pour un nouvel essai', async () => {
+    reg({ status: 'PENDING_CONFIRMATION', createdAt: daysAgo(31), confirmedAt: null })
+    h.deleteR2Prefix.mockRejectedValue(new Error('boom a@b.c'))
+    await runDailySweep(NOW)
+    expect(h.rows).toHaveLength(1)
+    expect(JSON.stringify((console.error as any).mock.calls)).not.toContain('a@b.c')
+  })
+
+  test('VERIFICATION_IN_PROGRESS: appelle finalizeIfVerified', async () => {
+    const r = reg({ status: 'VERIFICATION_IN_PROGRESS', gmbLocationName: 'l/1', gmbCreatedAt: daysAgo(3) })
+    await runDailySweep(NOW)
+    expect(h.finalizeIfVerified).toHaveBeenCalledWith(expect.objectContaining({ id: r.id }))
+  })
+
+  test('VERIFICATION_IN_PROGRESS avec hasVoiceOfMerchant vrai et mapsUri: VERIFIED', async () => {
+    const r = reg({ status: 'VERIFICATION_IN_PROGRESS', gmbLocationName: 'l/1', gmbCreatedAt: daysAgo(3) })
+    h.finalizeIfVerified.mockImplementation(async (x: any) => { x.status = 'VERIFIED'; return true })
+    const report = await runDailySweep(NOW)
+    expect(r.status).toBe('VERIFIED')
+    expect(report.verified).toBe(1)
+    expect(h.alertTeam).not.toHaveBeenCalled()
+  })
+
+  test('60 jours sans VERIFIED: NEEDS_REVIEW, alerte NEVER_VERIFIED, aucune suppression Google', async () => {
+    const r = reg({ status: 'VERIFICATION_IN_PROGRESS', gmbLocationName: 'l/1', gmbCreatedAt: daysAgo(60) })
+    const report = await runDailySweep(NOW)
+    expect(r.status).toBe('NEEDS_REVIEW')
+    expect(r.reviewReason).toBe('NEVER_VERIFIED')
+    expect(h.alertTeam).toHaveBeenCalledTimes(1)
+    expect(h.alertTeam.mock.calls[0][0]).toBe('NEVER_VERIFIED')
+    expect(report.neverVerified).toBe(1)
+    await runDailySweep(NOW)
+    expect(h.alertTeam).toHaveBeenCalledTimes(1)
+  })
+
+  test('59 jours: pas encore d escalade', async () => {
+    const r = reg({ status: 'VERIFICATION_IN_PROGRESS', gmbLocationName: 'l/1', gmbCreatedAt: daysAgo(59) })
+    await runDailySweep(NOW)
+    expect(r.status).toBe('VERIFICATION_IN_PROGRESS')
+  })
+
+  test('finalizeIfVerified lève une erreur sur une demande: les suivantes sont traitées', async () => {
+    reg({ status: 'VERIFICATION_IN_PROGRESS', gmbLocationName: 'l/1', gmbCreatedAt: daysAgo(3) })
+    const second = reg({ status: 'VERIFICATION_IN_PROGRESS', gmbLocationName: 'l/2', gmbCreatedAt: daysAgo(3) })
+    h.finalizeIfVerified.mockRejectedValueOnce(new Error('secret a@b.c')).mockImplementation(async (x: any) => { x.status = 'VERIFIED'; return true })
+    const report = await runDailySweep(NOW)
+    expect(second.status).toBe('VERIFIED')
+    expect(report.errors).toBe(1)
+    expect(JSON.stringify((console.error as any).mock.calls)).not.toContain('a@b.c')
+  })
+
+  test('erreur sur une demande: les suivantes sont traitées', async () => {
+    reg({ gmbNextAttemptAt: daysAgo(0) })
+    const second = reg({ gmbNextAttemptAt: daysAgo(0) })
+    h.provisionRegistration.mockRejectedValueOnce(new Error('x'))
+    const report = await runDailySweep(NOW)
+    expect(h.provisionRegistration).toHaveBeenLastCalledWith(second.publicId)
+    expect(report.errors).toBe(1)
+  })
+
+  test('alerte qui échoue: le traitement continue', async () => {
+    reg({ confirmedAt: daysAgo(9), gmbLastError: 'e', gmbNextAttemptAt: daysAgo(0) })
+    const second = reg({ gmbNextAttemptAt: daysAgo(0) })
+    h.alertTeam.mockRejectedValue(new Error('brevo'))
+    await runDailySweep(NOW)
+    expect(h.provisionRegistration).toHaveBeenCalledWith(second.publicId)
+  })
+})
