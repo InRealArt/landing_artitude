@@ -142,7 +142,7 @@ Les chemins de la famille Verifications sont à reconfirmer dans la référence 
 
 La page affiche les méthodes renvoyées par `fetchVerificationOptions` : courrier, appel, SMS ou e-mail. `VETTED_PARTNER` et `OFFLINE_VIDEO` existent aussi et ne sont pas proposées sur la page. Elle est disponible en français et en anglais.
 
-- Si Google propose `AUTO`, le site l'utilise sans rien demander à l'artiste.
+- Si Google propose `AUTO`, le site l'utilise sans rien demander à l'artiste. C'est le cas constaté lors du test réel du 2026-12-09 : c'est le parcours attendu, et la fiche devient publique environ 3 heures plus tard.
 - Si Google ne renvoie aucune méthode utilisable sur la page, l'artiste passe en `NEEDS_REVIEW`, reçoit un message d'attente et l'équipe reçoit une alerte.
 - Un nouveau code peut être demandé, et un code incorrect affiche un message clair.
 - Le traitement planifié quotidien contrôle `VoiceOfMerchantState` pour les fiches en cours, car Google peut terminer une vérification plus tard.
@@ -241,6 +241,18 @@ Le plan doit commencer par ces contrôles, car ils peuvent modifier la suite :
 5. La nature du compte `GOOGLE_GMB_ACCOUNT_ID` (personnel ou groupe d'établissements) et le rôle du compte Google qui a émis le jeton permettent de créer, vérifier et transférer des fiches.
 6. La vérification d'une fiche de test, lancée par le compte InRealArt avec le code reçu par un tiers, aboutit : tout le parcours en dépend.
 7. Un domaine d'envoi est authentifié dans Brevo pour écrire aux artistes, car les e-mails partent aujourd'hui de `teaminrealart@gmail.com`. Un e-mail de confirmation classé en spam arrêterait le parcours sans alerte.
+
+## Résultats du test réel (2026-12-09)
+
+Une vraie fiche de test (« Atelier Test Artitude ») a été créée sur le compte IRA (groupe d'établissements, rôle MANAGER), puis suivie jusqu'à sa publication.
+
+- **Création et catégorie :** acceptées avec `categories/gcid:art_studio` (préfixe `categories/` à utiliser dans le code). Google reformate le téléphone et ajoute un `/` final à l'URL du site : normaliser les deux avant de comparer les doublons.
+- **Vérification :** `fetchVerificationOptions` ne propose que `AUTO` et `OFFLINE_VIDEO`, aucune méthode à code. `AUTO` est terminée immédiatement (`COMPLETED`). L'étape « code saisi par l'artiste » n'a donc pas été utilisée et la page de vérification n'est utile que si `AUTO` n'est pas proposé (alors `NEEDS_REVIEW`, comme prévu).
+- **Publication différée :** après `AUTO` / `COMPLETED`, `hasVoiceOfMerchant` est resté `false` puis est passé à `true` environ 3 heures plus tard (`hasBusinessAuthority` à `true`). Un état « vérifiée, en attente de publication » doit être suivi par le traitement quotidien (ou plus fréquent) avant de passer à `VERIFIED`.
+- **Photos :** acceptées avant publication. Elles passent par l'API Google My Business v4 (à activer dans le projet), en 3 temps (`startUpload`, envoi des octets, création du média). Formats JPG/PNG, de 10 Ko à 5 Mo, 250 px minimum : convertir AVIF/HEIF en JPEG. L'envoi par `sourceUrl` n'a pas été testé ; l'envoi des octets l'a été.
+- **Conditions préalables 1 à 6 :** confirmées par le test (la 6 sous la forme `AUTO`, sans code d'un tiers). Les API Verifications et v4 s'ajoutent aux contrôles préalables et à la documentation.
+- **Brevo :** expéditeur retenu `events@inrealart.com` (domaine authentifié).
+- **Fiche de test :** à supprimer (`pnpm gmb:live-test delete`).
 
 ## Risques connus
 

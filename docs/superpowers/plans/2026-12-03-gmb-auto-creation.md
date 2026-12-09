@@ -27,6 +27,17 @@
 - Ne jamais afficher la valeur d'une variable de `.env` ou `.env.local`.
 - Exécuter les commandes avec `pnpm`. Si un outil demande `GITHUB_TOKEN`, le charger depuis `.env` sans l'afficher.
 
+## Résultats du test réel (2026-12-09) à appliquer
+
+Détails dans la spec, section « Résultats du test réel ». Conséquences par tâche :
+
+- **Tâche 3 :** catégorie `categories/gcid:art_studio` ; normaliser téléphone (format Google) et URL (`/` final) avant comparaison des doublons.
+- **Tâche 4 :** photos via l'API v4 en 3 temps (`startUpload`, octets, `media`), conversion AVIF/HEIF en JPEG, 10 Ko à 5 Mo, 250 px minimum.
+- **Tâche 7 :** après création, lancer `AUTO` si proposée ; sinon `NEEDS_REVIEW`.
+- **Tâche 8 :** aucune méthode à code n'a été proposée sur ce compte ; la page de saisie du code est secondaire, `AUTO` est le parcours principal. Décider si on la garde ou si on la reporte.
+- **Tâche 9 :** gérer l'état « vérifiée, en attente de publication » (`hasVoiceOfMerchant=false` pendant environ 3 h) et ne passer à `VERIFIED` que lorsque `hasVoiceOfMerchant=true`.
+- **Tâche 12 :** ajouter les API Verifications et My Business v4 aux contrôles préalables et à la documentation.
+
 ## Review Focus
 
 Chacune de ces lignes est couverte par un test dans la tâche indiquée.
