@@ -14,6 +14,8 @@ vi.mock('@/lib/gmb-client', () => ({
   ),
 }))
 
+import { TokenRefreshError } from '@/lib/gmb/token-error'
+import { getAccessToken, gmbFetch } from '@/lib/gmb-client'
 import {
   GmbApiError, addMedia, createLocation, fetchVerificationOptions, getLocationMetadata,
   hasVoiceOfMerchant, searchGoogleLocations, verifyLocation,
@@ -60,6 +62,33 @@ describe('locations', () => {
     const err = await createLocation(payload, 'r').catch((e) => e)
     expect(err).toBeInstanceOf(GmbApiError)
     expect(err.retryable).toBe(true)
+  })
+
+  test('échec OAuth (invalid_grant, 400): non réessayable, marqué auth', async () => {
+    vi.mocked(gmbFetch).mockRejectedValueOnce(new TokenRefreshError(400, 'invalid_grant'))
+    const err = await createLocation(payload, 'r').catch((e) => e)
+    expect(err).toBeInstanceOf(GmbApiError)
+    expect(err).toMatchObject({ retryable: false, auth: true, status: 401 })
+  })
+
+  test('échec OAuth (503 du serveur de jetons): réessayable, non marqué auth', async () => {
+    vi.mocked(gmbFetch).mockRejectedValueOnce(new TokenRefreshError(503, 'down'))
+    const err = await createLocation(payload, 'r').catch((e) => e)
+    expect(err).toMatchObject({ retryable: true, auth: false })
+  })
+
+  test('échec OAuth pendant addMedia: non réessayable, marqué auth', async () => {
+    sharpMock.metadata.mockResolvedValue({ format: 'jpeg', width: 800, height: 600 })
+    fetchMock.mockResolvedValueOnce(reply(200, new Uint8Array(20_000).fill(1)))
+    vi.mocked(getAccessToken).mockRejectedValueOnce(new TokenRefreshError(401, 'invalid_client'))
+    const err = await addMedia('locations/9', { sourceUrl: 'https://r2.example/p.jpg', category: 'COVER' }).catch((e) => e)
+    expect(err).toMatchObject({ retryable: false, auth: true })
+  })
+
+  test('erreur réseau pendant l\'obtention du jeton: réessayable', async () => {
+    vi.mocked(gmbFetch).mockRejectedValueOnce(new TypeError('fetch failed'))
+    const err = await createLocation(payload, 'r').catch((e) => e)
+    expect(err).toMatchObject({ retryable: true, auth: false })
   })
 
   test('recherche de doublons', async () => {

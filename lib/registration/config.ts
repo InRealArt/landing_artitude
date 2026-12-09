@@ -2,6 +2,8 @@ export const DAILY_CREATION_CAP = 50
 export const CONFIRMATION_TTL_DAYS = 7
 export const PURGE_AFTER_DAYS = 30
 export const RETRY_WINDOW_DAYS = 7
+/** Délai maximal entre la demande de vérification Google et la publication de la fiche. */
+export const NEVER_VERIFIED_AFTER_DAYS = 60
 export const RESEND_MIN_INTERVAL_MINUTES = 10
 
 export function isAutoCreationEnabled(): boolean {

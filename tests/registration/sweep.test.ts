@@ -47,6 +47,7 @@ vi.mock('@/lib/registration/provision', () => ({
 }))
 vi.mock('@/lib/registration/notify', () => ({ alertTeam: h.alertTeam, sendPendingReviewEmail: h.sendPendingReviewEmail }))
 
+import { GmbApiError } from '@/lib/gmb/api'
 import { runDailySweep } from '@/lib/registration/sweep'
 import { GET } from '@/app/api/cron/registrations/route'
 
@@ -117,12 +118,12 @@ describe('runDailySweep', () => {
     reg({ gmbNextAttemptAt: new Date(NOW.getTime() + 3 * 3600_000) })
     const report = await runDailySweep(NOW)
     expect(h.provisionRegistration).toHaveBeenCalledTimes(1)
-    expect(h.provisionRegistration).toHaveBeenCalledWith(due.publicId)
+    expect(h.provisionRegistration).toHaveBeenCalledWith(due.publicId, expect.anything())
     expect(report.retried).toBe(1)
   })
 
-  test('CONFIRMED depuis plus de 7 jours en échec: NEEDS_REVIEW, alerte PERSISTENT_FAILURE une seule fois', async () => {
-    const r = reg({ confirmedAt: daysAgo(8), gmbLastError: 'GmbApiError 503', gmbNextAttemptAt: daysAgo(0) })
+  test('7 échecs consécutifs (compteur remis à zéro par retry): NEEDS_REVIEW, alerte PERSISTENT_FAILURE une seule fois', async () => {
+    const r = reg({ confirmedAt: daysAgo(8), gmbLastError: 'GmbApiError 503', gmbAttemptCount: 7, gmbNextAttemptAt: daysAgo(0) })
     const report = await runDailySweep(NOW)
     expect(r.status).toBe('NEEDS_REVIEW')
     expect(r.reviewReason).toBe('PERSISTENT_FAILURE')
@@ -223,7 +224,7 @@ describe('runDailySweep', () => {
     const second = reg({ gmbNextAttemptAt: daysAgo(0) })
     h.provisionRegistration.mockRejectedValueOnce(new Error('x'))
     const report = await runDailySweep(NOW)
-    expect(h.provisionRegistration).toHaveBeenLastCalledWith(second.publicId)
+    expect(h.provisionRegistration).toHaveBeenLastCalledWith(second.publicId, expect.anything())
     expect(report.errors).toBe(1)
   })
 
@@ -263,17 +264,118 @@ describe('runDailySweep', () => {
     h.provisionRegistration.mockImplementation(async () => { t += 241_000 })
     const report = await runDailySweep(NOW, { clock: () => t })
     expect(h.provisionRegistration).toHaveBeenCalledTimes(1)
-    expect(h.provisionRegistration).toHaveBeenCalledWith(a.publicId)
+    expect(h.provisionRegistration).toHaveBeenCalledWith(a.publicId, expect.anything())
     expect(report.retried).toBe(1)
     expect(report.purged).toBe(1)
     expect(h.finalizeIfVerified).toHaveBeenCalledTimes(1)
   })
 
   test('alerte qui échoue: le traitement continue', async () => {
-    reg({ confirmedAt: daysAgo(9), gmbLastError: 'e', gmbNextAttemptAt: daysAgo(0) })
+    reg({ confirmedAt: daysAgo(9), gmbLastError: 'e', gmbAttemptCount: 7, gmbNextAttemptAt: daysAgo(0) })
     const second = reg({ gmbNextAttemptAt: daysAgo(0) })
     h.alertTeam.mockRejectedValue(new Error('brevo'))
     await runDailySweep(NOW)
-    expect(h.provisionRegistration).toHaveBeenCalledWith(second.publicId)
+    expect(h.provisionRegistration).toHaveBeenCalledWith(second.publicId, expect.anything())
+  })
+})
+
+describe('correctifs de la revue finale', () => {
+  const inProgress = (o: Record<string, any> = {}) =>
+    reg({ status: 'VERIFICATION_IN_PROGRESS', gmbLocationName: 'l/' + nextId, gmbCreatedAt: daysAgo(3), ...o })
+
+  test('finalizeIfVerified lève une erreur non réessayable (404): NEEDS_REVIEW GOOGLE_REJECTED, une seule alerte', async () => {
+    const r = inProgress()
+    h.finalizeIfVerified.mockRejectedValue(new GmbApiError('gone', 404, 'not found', false))
+    const report = await runDailySweep(NOW)
+    expect(r.status).toBe('NEEDS_REVIEW')
+    expect(r.reviewReason).toBe('GOOGLE_REJECTED')
+    expect(h.alertTeam).toHaveBeenCalledTimes(1)
+    expect(h.alertTeam.mock.calls[0][0]).toBe('GOOGLE_REJECTED')
+    expect(report.escalated).toBe(1)
+    await runDailySweep(NOW)
+    expect(h.alertTeam).toHaveBeenCalledTimes(1)
+  })
+
+  test('finalizeIfVerified lève toujours (erreur réessayable) et 60 jours dépassés: NEVER_VERIFIED quand même', async () => {
+    const r = inProgress({ gmbCreatedAt: daysAgo(61) })
+    h.finalizeIfVerified.mockRejectedValue(new GmbApiError('x', 503, '', true))
+    const report = await runDailySweep(NOW)
+    expect(r.status).toBe('NEEDS_REVIEW')
+    expect(r.reviewReason).toBe('NEVER_VERIFIED')
+    expect(report.neverVerified).toBe(1)
+    expect(h.alertTeam.mock.calls.map((c) => c[0])).toEqual(['NEVER_VERIFIED'])
+  })
+
+  test('finalizeIfVerified lève (erreur quelconque) avant 60 jours: reste en cours, erreur comptée', async () => {
+    const r = inProgress()
+    h.finalizeIfVerified.mockRejectedValue(new Error('x'))
+    const report = await runDailySweep(NOW)
+    expect(r.status).toBe('VERIFICATION_IN_PROGRESS')
+    expect(report.errors).toBe(1)
+  })
+
+  test('échec OAuth: aucune demande déplacée, une seule alerte GOOGLE_AUTH par passage', async () => {
+    const a = inProgress()
+    const b = inProgress()
+    h.finalizeIfVerified.mockRejectedValue(new GmbApiError('auth', 401, '', false, true))
+    const report = await runDailySweep(NOW)
+    expect(a.status).toBe('VERIFICATION_IN_PROGRESS')
+    expect(b.status).toBe('VERIFICATION_IN_PROGRESS')
+    expect(h.alertTeam.mock.calls.filter((c) => c[0] === 'GOOGLE_AUTH')).toHaveLength(1)
+    expect(h.alertTeam.mock.calls.filter((c) => c[0] === 'GOOGLE_REJECTED')).toHaveLength(0)
+    expect(report.authAlert).toBe(true)
+  })
+
+  test('échec OAuth signalé par provisionRegistration: une seule alerte pour toutes les relances', async () => {
+    reg({ gmbNextAttemptAt: daysAgo(0) })
+    reg({ gmbNextAttemptAt: daysAgo(0) })
+    h.provisionRegistration.mockImplementation(async (_id: string, opts: any) => {
+      await opts.onAuthFailure(h.rows[0])
+      await opts.onAuthFailure(h.rows[1])
+    })
+    const report = await runDailySweep(NOW)
+    expect(h.alertTeam.mock.calls.filter((c) => c[0] === 'GOOGLE_AUTH')).toHaveLength(1)
+    expect(report.authAlert).toBe(true)
+    expect(h.rows.every((r) => r.status === 'CONFIRMED')).toBe(true)
+  })
+
+  test('relance d\'une ancienne demande: un seul échec ne l\'escalade pas', async () => {
+    const r = reg({ confirmedAt: daysAgo(40), gmbLastError: 'GmbApiError 503', gmbAttemptCount: 1, gmbNextAttemptAt: daysAgo(0) })
+    const report = await runDailySweep(NOW)
+    expect(r.status).toBe('CONFIRMED')
+    expect(report.escalated).toBe(0)
+    expect(h.provisionRegistration).toHaveBeenCalledTimes(1)
+  })
+
+  test('6 échecs: pas encore d\'escalade', async () => {
+    const r = reg({ gmbLastError: 'e', gmbAttemptCount: 6, gmbNextAttemptAt: daysAgo(0) })
+    await runDailySweep(NOW)
+    expect(r.status).toBe('CONFIRMED')
+  })
+
+  test('NEVER_VERIFIED: verificationExpiresAt dans le futur prime sur un gmbCreatedAt ancien (après relance)', async () => {
+    const r = inProgress({ gmbCreatedAt: daysAgo(100), verificationExpiresAt: new Date(NOW.getTime() + 30 * 24 * 3600_000) })
+    await runDailySweep(NOW)
+    expect(r.status).toBe('VERIFICATION_IN_PROGRESS')
+  })
+
+  test('NEVER_VERIFIED: verificationExpiresAt échu: escalade', async () => {
+    const r = inProgress({ gmbCreatedAt: daysAgo(10), verificationExpiresAt: new Date(NOW.getTime() - 1000) })
+    await runDailySweep(NOW)
+    expect(r.reviewReason).toBe('NEVER_VERIFIED')
+  })
+
+  test('purge: lien de confirmation encore valide (nouvelle soumission): conservé', async () => {
+    reg({ status: 'PENDING_CONFIRMATION', createdAt: daysAgo(40), confirmedAt: null, confirmationExpiresAt: new Date(NOW.getTime() + 3 * 24 * 3600_000) })
+    const report = await runDailySweep(NOW)
+    expect(h.rows).toHaveLength(1)
+    expect(h.deleteR2Prefix).not.toHaveBeenCalled()
+    expect(report.purged).toBe(0)
+  })
+
+  test('purge: lien expiré: supprimé', async () => {
+    reg({ status: 'PENDING_CONFIRMATION', createdAt: daysAgo(40), confirmedAt: null, confirmationExpiresAt: daysAgo(10) })
+    await runDailySweep(NOW)
+    expect(h.rows).toHaveLength(0)
   })
 })

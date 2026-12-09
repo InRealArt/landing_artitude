@@ -11,7 +11,7 @@ import {
 } from '@/lib/gmb/api'
 import { isGoogleDuplicate } from '@/lib/gmb/duplicates'
 import { buildLocationPayload, buildMediaItems, type PhotoUrls, type PublicAccess } from '@/lib/gmb/location-payload'
-import { DAILY_CREATION_CAP } from './config'
+import { DAILY_CREATION_CAP, NEVER_VERIFIED_AFTER_DAYS } from './config'
 import { alertTeam, sendPendingReviewEmail, sendVerifiedEmail, type AlertKind } from './notify'
 import { canTransition, type Status } from './status'
 
@@ -21,7 +21,11 @@ const RETRY_DELAYS_MS = [1000, 4000]
 
 type Reg = NonNullable<Awaited<ReturnType<typeof prisma.artitudeRegistration.findUnique>>>
 type Sleep = (ms: number) => Promise<void>
-type Options = { sleep?: Sleep }
+type Options = {
+  sleep?: Sleep
+  /** Appelé (au plus une alerte par passage côté sweep) quand le jeton OAuth Google est refusé. Absent : alerte directe. */
+  onAuthFailure?: (reg: Reg) => Promise<void>
+}
 
 const defaultSleep: Sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -69,9 +73,31 @@ async function toReview(reg: Reg, reason: AlertKind, detail: string | undefined,
   await safely('pending review email', () => sendPendingReviewEmail(reg))
 }
 
-/** Erreur Google ou inattendue : refus définitif vers NEEDS_REVIEW, sinon nouvel essai le lendemain. */
-async function handleFailure(reg: Reg, err: unknown): Promise<void> {
+const isAuthFailure = (err: unknown) => err instanceof GmbApiError && err.auth
+
+/** Jeton OAuth refusé : problème de configuration, pas de la demande. Une alerte équipe, la demande reste réessayable. */
+async function reportAuthFailure(reg: Reg, options: Options): Promise<void> {
+  if (options.onAuthFailure) {
+    await safely('auth failure report', () => options.onAuthFailure!(reg))
+    return
+  }
+  await safely('team alert', () => alertTeam('GOOGLE_AUTH', reg, 'Le jeton OAuth Google est refusé (invalid_grant ?) : renouveler GOOGLE_REFRESH_TOKEN.'))
+}
+
+/**
+ * Erreur Google ou inattendue : refus définitif vers NEEDS_REVIEW, sinon nouvel essai le lendemain.
+ * Un échec OAuth ne déplace jamais la demande (ni compteur d'échecs) : elle redevient éligible dès le jeton corrigé.
+ */
+async function handleFailure(reg: Reg, err: unknown, options: Options = {}): Promise<void> {
   logFailure('google call', err)
+  if (isAuthFailure(err)) {
+    await prisma.artitudeRegistration.update({
+      where: { id: reg.id },
+      data: { gmbNextAttemptAt: tomorrow(), gmbLastError: `GmbApiError ${(err as GmbApiError).status}` },
+    })
+    await reportAuthFailure(reg, options)
+    return
+  }
   if (err instanceof GmbApiError && !err.retryable) {
     await toReview(reg, 'GOOGLE_REJECTED', `Google a refusé la demande (HTTP ${err.status}).\n${err.body.slice(0, 500)}`, `GmbApiError ${err.status}`)
     return
@@ -105,6 +131,7 @@ export async function uploadPendingPhotos(reg: Reg): Promise<{ failed: string[] 
       await prisma.artitudeRegistration.update({ where: { id: reg.id }, data: { gmbUploadedPhotos: [...uploaded] } })
     } catch (err) {
       logFailure('photo upload', err)
+      if (isAuthFailure(err)) throw err
       if (err instanceof GmbApiError && !err.retryable) failed.push(item.sourceUrl)
     }
   }
@@ -123,9 +150,15 @@ export async function prepareVerification(reg: Reg, options: Options = {}): Prom
       return
     }
     const verification = await withRetry(() => verifyLocation(name, { method: 'AUTO', languageCode: reg.language }), sleep)
-    await setStatus(reg, 'VERIFICATION_IN_PROGRESS', { gmbVerificationName: verification.name || null, gmbLastError: null, gmbNextAttemptAt: null })
+    await setStatus(reg, 'VERIFICATION_IN_PROGRESS', {
+      gmbVerificationName: verification.name || null,
+      gmbLastError: null,
+      gmbNextAttemptAt: null,
+      // Délai de 60 jours repris à zéro à chaque entrée (y compris après un retry admin).
+      verificationExpiresAt: new Date(Date.now() + NEVER_VERIFIED_AFTER_DAYS * DAY_MS),
+    })
   } catch (err) {
-    await handleFailure(reg, err)
+    await handleFailure(reg, err, options)
   }
 }
 
@@ -227,10 +260,15 @@ export async function provisionRegistration(publicId: string, options: Options =
       await uploadPendingPhotos(reg)
       await prepareVerification(reg, { sleep })
       if ((reg.status as Status) === 'VERIFICATION_IN_PROGRESS') {
-        await safely('verification check', () => finalizeIfVerified(reg))
+        try {
+          await finalizeIfVerified(reg)
+        } catch (err) {
+          logFailure('verification check', err)
+          if (isAuthFailure(err)) await reportAuthFailure(reg, options)
+        }
       }
     } catch (err) {
-      await handleFailure(reg, err)
+      await handleFailure(reg, err, options)
     }
   } catch (err) {
     logFailure('provisioning', err)

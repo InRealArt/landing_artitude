@@ -1,11 +1,11 @@
 import { prisma } from '@/lib/prisma'
+import { GmbApiError } from '@/lib/gmb/api'
 import { deleteR2Prefix } from '@/lib/r2-client'
-import { DAILY_CREATION_CAP, PURGE_AFTER_DAYS, RETRY_WINDOW_DAYS } from './config'
+import { DAILY_CREATION_CAP, NEVER_VERIFIED_AFTER_DAYS, PURGE_AFTER_DAYS, RETRY_WINDOW_DAYS } from './config'
 import { alertTeam, sendPendingReviewEmail, type AlertKind } from './notify'
 import { finalizeIfVerified, provisionRegistration } from './provision'
 
 const DAY_MS = 24 * 60 * 60 * 1000
-const NEVER_VERIFIED_AFTER_DAYS = 60
 const BATCH_LIMIT = 50
 /** Aucune nouvelle relance ne démarre au-delà de ce délai (maxDuration de la route : 300 s). */
 const RETRY_BUDGET_MS = 240 * 1000
@@ -21,8 +21,13 @@ export type SweepReport = {
   verified: number
   neverVerified: number
   dailyCapAlert: boolean
+  /** Une alerte GOOGLE_AUTH a été envoyée pendant ce passage (jeton OAuth refusé). */
+  authAlert: boolean
   errors: number
 }
+
+/** Partage entre les étapes d'un passage : l'alerte OAuth part au plus une fois. */
+type Auth = { failed: boolean; notify: (reg: Reg) => Promise<void> }
 
 type Reg = NonNullable<Awaited<ReturnType<typeof prisma.artitudeRegistration.findFirst>>>
 
@@ -66,7 +71,8 @@ async function escalatePersistentFailures(now: Date, report: SweepReport): Promi
     where: {
       status: 'CONFIRMED',
       gmbLastError: { not: null },
-      confirmedAt: { lte: new Date(now.getTime() - RETRY_WINDOW_DAYS * DAY_MS) },
+      // Un échec par passage quotidien : 7 échecs ≈ RETRY_WINDOW_DAYS jours. Le compteur est remis à zéro par « retry ».
+      gmbAttemptCount: { gte: RETRY_WINDOW_DAYS },
     },
     take: BATCH_LIMIT,
   })
@@ -84,7 +90,7 @@ async function escalatePersistentFailures(now: Date, report: SweepReport): Promi
   }
 }
 
-async function retryDue(now: Date, report: SweepReport, outOfBudget: () => boolean): Promise<void> {
+async function retryDue(now: Date, report: SweepReport, outOfBudget: () => boolean, auth: Auth): Promise<void> {
   const regs = await prisma.artitudeRegistration.findMany({
     where: {
       status: 'CONFIRMED',
@@ -97,10 +103,11 @@ async function retryDue(now: Date, report: SweepReport, outOfBudget: () => boole
     take: BATCH_LIMIT,
   })
   for (const reg of regs) {
-    if (outOfBudget()) break
+    // Jeton OAuth refusé : les relances suivantes échoueraient de la même façon, elles restent dues au prochain passage.
+    if (outOfBudget() || auth.failed) break
     await guarded(report, 'retry', async () => {
       report.retried++
-      await provisionRegistration(reg.publicId)
+      await provisionRegistration(reg.publicId, { onAuthFailure: auth.notify })
     })
   }
 }
@@ -119,7 +126,12 @@ async function alertIfCapBlocked(now: Date, report: SweepReport): Promise<void> 
 
 async function purgePending(now: Date, report: SweepReport): Promise<void> {
   const regs = await prisma.artitudeRegistration.findMany({
-    where: { status: 'PENDING_CONFIRMATION', createdAt: { lte: new Date(now.getTime() - PURGE_AFTER_DAYS * DAY_MS) } },
+    where: {
+      status: 'PENDING_CONFIRMATION',
+      createdAt: { lte: new Date(now.getTime() - PURGE_AFTER_DAYS * DAY_MS) },
+      // Une nouvelle soumission (lien encore valide) ne doit pas être purgée.
+      OR: [{ confirmationExpiresAt: null }, { confirmationExpiresAt: { lt: now } }],
+    },
     take: BATCH_LIMIT,
   })
   for (const reg of regs) {
@@ -133,20 +145,37 @@ async function purgePending(now: Date, report: SweepReport): Promise<void> {
   }
 }
 
-async function checkVerifications(now: Date, report: SweepReport): Promise<void> {
+async function checkVerifications(now: Date, report: SweepReport, auth: Auth): Promise<void> {
   const regs = await prisma.artitudeRegistration.findMany({
     where: { status: { in: ['VERIFICATION_IN_PROGRESS', 'AWAITING_VERIFICATION'] } },
     take: BATCH_LIMIT * 4,
   })
-  const limit = now.getTime() - NEVER_VERIFIED_AFTER_DAYS * DAY_MS
   for (const reg of regs) {
     await guarded(report, 'verification check', async () => {
-      if (await finalizeIfVerified(reg)) {
-        report.verified++
-        return
+      // Une erreur de contrôle ne doit jamais empêcher le contrôle des 60 jours ci-dessous.
+      try {
+        if (await finalizeIfVerified(reg)) {
+          report.verified++
+          return
+        }
+      } catch (err) {
+        report.errors++
+        logFailure('verification check', err)
+        if (err instanceof GmbApiError && err.auth) {
+          await auth.notify(reg)
+        } else if (err instanceof GmbApiError && !err.retryable) {
+          // Fiche supprimée ou suspendue côté Google (404/403...) : inutile de réessayer indéfiniment.
+          if (!(await escalate(reg, 'GOOGLE_REJECTED'))) return
+          report.escalated++
+          await safeAlert('GOOGLE_REJECTED', reg, `Google a refusé le contrôle de vérification (HTTP ${err.status}).`)
+          return
+        }
       }
-      const since = reg.gmbCreatedAt ?? reg.confirmedAt ?? reg.createdAt
-      if (since.getTime() > limit) return
+      // verificationExpiresAt est posé à l'entrée en VERIFICATION_IN_PROGRESS ; repli pour les lignes antérieures.
+      const expiresAt =
+        reg.verificationExpiresAt ??
+        new Date((reg.gmbCreatedAt ?? reg.confirmedAt ?? reg.createdAt).getTime() + NEVER_VERIFIED_AFTER_DAYS * DAY_MS)
+      if (expiresAt.getTime() > now.getTime()) return
       if (!(await escalate(reg, 'NEVER_VERIFIED'))) return
       report.neverVerified++
       await safeAlert('NEVER_VERIFIED', reg, `Aucune vérification après ${NEVER_VERIFIED_AFTER_DAYS} jours. Aucune suppression chez Google.`)
@@ -163,14 +192,23 @@ export async function runDailySweep(
   const startedAt = clock()
   const budget = options.retryBudgetMs ?? RETRY_BUDGET_MS
   const outOfBudget = () => clock() - startedAt >= budget
-  const report: SweepReport = { retried: 0, escalated: 0, purged: 0, verified: 0, neverVerified: 0, dailyCapAlert: false, errors: 0 }
+  const report: SweepReport = { retried: 0, escalated: 0, purged: 0, verified: 0, neverVerified: 0, dailyCapAlert: false, authAlert: false, errors: 0 }
+  const auth: Auth = {
+    failed: false,
+    notify: async (reg) => {
+      if (auth.failed) return
+      auth.failed = true
+      report.authAlert = true
+      await safeAlert('GOOGLE_AUTH', reg, 'Le jeton OAuth Google est refusé (invalid_grant ?) : renouveler GOOGLE_REFRESH_TOKEN. Les demandes restent en attente et seront relancées dès que le jeton sera corrigé.')
+    },
+  }
   const steps: Array<[string, () => Promise<void>]> = [
     ['escalation', () => escalatePersistentFailures(now, report)],
     ['purge', () => purgePending(now, report)],
-    ['verifications', () => checkVerifications(now, report)],
+    ['verifications', () => checkVerifications(now, report, auth)],
     ['daily cap', () => alertIfCapBlocked(now, report)],
     // Les relances (longues) passent en dernier : elles ne doivent jamais empêcher la purge ni les contrôles.
-    ['retries', () => retryDue(now, report, outOfBudget)],
+    ['retries', () => retryDue(now, report, outOfBudget, auth)],
   ]
   for (const [what, step] of steps) await guarded(report, what, step)
   return report

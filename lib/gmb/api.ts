@@ -1,5 +1,6 @@
 import sharp, { type Metadata } from 'sharp'
 import { getAccessToken, gmbFetch } from '@/lib/gmb-client'
+import { TokenRefreshError } from './token-error'
 import type { GoogleLocationCandidate } from './duplicates'
 import type { GmbLocationPayload, GmbMediaCategory } from './location-payload'
 
@@ -40,19 +41,29 @@ export class GmbApiError extends Error {
   status: number
   retryable: boolean
   body: string
+  /** Échec du jeton OAuth : non réessayable tant que la configuration n'est pas corrigée, mais sans lien avec la demande. */
+  auth: boolean
 
-  constructor(message: string, status: number, body: string, retryable = status === 429 || status >= 500) {
+  constructor(message: string, status: number, body: string, retryable = status === 429 || status >= 500, auth = false) {
     super(message)
     this.name = 'GmbApiError'
     this.status = status
     this.body = body
     this.retryable = retryable
+    this.auth = auth
   }
 }
 
 const isRetryableStatus = (status: number) => status === 429 || status >= 500
 
+/**
+ * Erreur levée par gmbFetch/getAccessToken. Un refus définitif du serveur de jetons (invalid_grant...) devient une
+ * erreur non réessayable marquée auth (statut 401) ; un 429/5xx du serveur de jetons ou une erreur réseau reste réessayable.
+ */
 function networkError(err: unknown): GmbApiError {
+  if (err instanceof TokenRefreshError && !err.retryable) {
+    return new GmbApiError('Google OAuth token refresh failed', 401, '', false, true)
+  }
   return new GmbApiError(`Google API network error: ${err instanceof Error ? err.message : String(err)}`, 0, '', true)
 }
 

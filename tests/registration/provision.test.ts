@@ -91,6 +91,60 @@ beforeEach(() => {
 const row = () => h.rows[0]
 const run = () => provisionRegistration('pub-1', { sleep })
 
+describe('échec OAuth et délai de vérification', () => {
+  const authErr = () => new GmbApiError('Google OAuth token refresh failed', 401, '', false, true)
+
+  test('échec OAuth: reste CONFIRMED, compteur inchangé, relance demain, pas de NEEDS_REVIEW; signalé au sweep', async () => {
+    h.createLocation.mockRejectedValue(authErr())
+    const onAuthFailure = vi.fn(async () => {})
+    await provisionRegistration('pub-1', { sleep, onAuthFailure })
+    expect(row().status).toBe('CONFIRMED')
+    expect(row().gmbAttemptCount).toBe(0)
+    expect(row().gmbNextAttemptAt).toBeInstanceOf(Date)
+    expect(row().gmbLastError).toBe('GmbApiError 401')
+    expect(onAuthFailure).toHaveBeenCalledTimes(1)
+    expect(h.alertTeam).not.toHaveBeenCalled()
+    expect(h.sendPendingReviewEmail).not.toHaveBeenCalled()
+  })
+
+  test('échec OAuth sans rappel du sweep (après confirmation): alerte GOOGLE_AUTH directe', async () => {
+    h.createLocation.mockRejectedValue(authErr())
+    await provisionRegistration('pub-1', { sleep })
+    expect(row().status).toBe('CONFIRMED')
+    expect(h.alertTeam).toHaveBeenCalledTimes(1)
+    expect(h.alertTeam.mock.calls[0][0]).toBe('GOOGLE_AUTH')
+  })
+
+  test('échec OAuth pendant l\'envoi de photo: pas de PHOTO_REJECTED, demande réessayable', async () => {
+    h.addMedia.mockRejectedValue(authErr())
+    const onAuthFailure = vi.fn(async () => {})
+    await provisionRegistration('pub-1', { sleep, onAuthFailure })
+    expect(row().status).toBe('CONFIRMED')
+    expect(onAuthFailure).toHaveBeenCalledTimes(1)
+    expect(h.alertTeam).not.toHaveBeenCalled()
+  })
+
+  test('uploadPendingPhotos relance l\'erreur OAuth au lieu de la compter comme photo refusée', async () => {
+    Object.assign(row(), { gmbLocationName: 'locations/1' })
+    h.addMedia.mockRejectedValue(authErr())
+    await expect(uploadPendingPhotos(row() as any)).rejects.toMatchObject({ auth: true })
+  })
+
+  test('entrée en VERIFICATION_IN_PROGRESS: verificationExpiresAt = maintenant + 60 jours', async () => {
+    const t0 = Date.now()
+    await run()
+    expect(row().status).toBe('VERIFICATION_IN_PROGRESS')
+    const delta = (row().verificationExpiresAt as Date).getTime() - t0
+    expect(Math.abs(delta - 60 * 24 * 3600_000)).toBeLessThan(5000)
+  })
+
+  test('nouvelle entrée après un retry admin: nouveau délai de 60 jours', async () => {
+    Object.assign(row(), { gmbLocationName: 'locations/9', verificationExpiresAt: null, gmbCreatedAt: new Date(Date.now() - 100 * 24 * 3600_000) })
+    await run()
+    expect((row().verificationExpiresAt as Date).getTime()).toBeGreaterThan(Date.now() + 59 * 24 * 3600_000)
+  })
+})
+
 describe('provisionRegistration', () => {
   test('parcours nominal sans e-mail à l\'artiste', async () => {
     await run()

@@ -1,3 +1,5 @@
+import { TokenRefreshError } from '@/lib/gmb/token-error'
+
 const TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token'
 
 export async function getAccessToken(): Promise<string> {
@@ -14,7 +16,7 @@ export async function getAccessToken(): Promise<string> {
 
   if (!res.ok) {
     const err = await res.text()
-    throw new Error(`GMB token refresh failed: ${err}`)
+    throw new TokenRefreshError(res.status, err)
   }
 
   const data = await res.json()
