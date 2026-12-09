@@ -114,7 +114,7 @@ describe('route', () => {
 describe('runDailySweep', () => {
   test('CONFIRMED échu: nouvelle tentative', async () => {
     const due = reg({ gmbNextAttemptAt: daysAgo(0) })
-    reg({ gmbNextAttemptAt: new Date(NOW.getTime() + 3600_000) })
+    reg({ gmbNextAttemptAt: new Date(NOW.getTime() + 3 * 3600_000) })
     const report = await runDailySweep(NOW)
     expect(h.provisionRegistration).toHaveBeenCalledTimes(1)
     expect(h.provisionRegistration).toHaveBeenCalledWith(due.publicId)
@@ -225,6 +225,48 @@ describe('runDailySweep', () => {
     const report = await runDailySweep(NOW)
     expect(h.provisionRegistration).toHaveBeenLastCalledWith(second.publicId)
     expect(report.errors).toBe(1)
+  })
+
+  test('deux passages à 24 h d intervalle: la relance planifiée à +24 h en cours de passage est reprise', async () => {
+    const r: Record<string, any> = reg({ gmbNextAttemptAt: daysAgo(0), gmbLastError: 'GmbApiError 503' })
+    h.provisionRegistration.mockImplementation(async () => {
+      // provision.ts : gmbNextAttemptAt = Date.now() + 24 h, pris 40 s après le début du passage
+      r.gmbNextAttemptAt = new Date(NOW.getTime() + 40_000 + 24 * 3600_000)
+    })
+    await runDailySweep(NOW)
+    expect(h.provisionRegistration).toHaveBeenCalledTimes(1)
+    const second = new Date(NOW.getTime() + 24 * 3600_000 + 5_000)
+    await runDailySweep(second)
+    expect(h.provisionRegistration).toHaveBeenCalledTimes(2)
+  })
+
+  test('les étapes rapides passent avant les relances', async () => {
+    reg({ status: 'PENDING_CONFIRMATION', createdAt: daysAgo(31), confirmedAt: null })
+    reg({ status: 'VERIFICATION_IN_PROGRESS', gmbLocationName: 'l/1', gmbCreatedAt: daysAgo(3) })
+    reg({ gmbNextAttemptAt: daysAgo(0) })
+    const order: string[] = []
+    h.deleteR2Prefix.mockImplementation(async () => { order.push('purge') })
+    h.finalizeIfVerified.mockImplementation(async () => { order.push('verify'); return false })
+    h.provisionRegistration.mockImplementation(async () => { order.push('retry') })
+    await runDailySweep(NOW)
+    expect(order.indexOf('retry')).toBe(order.length - 1)
+    expect(order).toContain('purge')
+    expect(order).toContain('verify')
+  })
+
+  test('budget de temps dépassé: plus de nouvelle relance, purge et vérifications déjà faites', async () => {
+    reg({ status: 'PENDING_CONFIRMATION', createdAt: daysAgo(31), confirmedAt: null })
+    reg({ status: 'VERIFICATION_IN_PROGRESS', gmbLocationName: 'l/1', gmbCreatedAt: daysAgo(3) })
+    const a = reg({ gmbNextAttemptAt: daysAgo(0) })
+    reg({ gmbNextAttemptAt: daysAgo(0) })
+    let t = 0
+    h.provisionRegistration.mockImplementation(async () => { t += 241_000 })
+    const report = await runDailySweep(NOW, { clock: () => t })
+    expect(h.provisionRegistration).toHaveBeenCalledTimes(1)
+    expect(h.provisionRegistration).toHaveBeenCalledWith(a.publicId)
+    expect(report.retried).toBe(1)
+    expect(report.purged).toBe(1)
+    expect(h.finalizeIfVerified).toHaveBeenCalledTimes(1)
   })
 
   test('alerte qui échoue: le traitement continue', async () => {

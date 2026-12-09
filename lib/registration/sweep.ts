@@ -7,6 +7,10 @@ import { finalizeIfVerified, provisionRegistration } from './provision'
 const DAY_MS = 24 * 60 * 60 * 1000
 const NEVER_VERIFIED_AFTER_DAYS = 60
 const BATCH_LIMIT = 50
+/** Aucune nouvelle relance ne démarre au-delà de ce délai (maxDuration de la route : 300 s). */
+const RETRY_BUDGET_MS = 240 * 1000
+/** Tolérance : gmbNextAttemptAt est posé à Date.now()+24 h en cours de passage, donc légèrement après l'heure du passage suivant. */
+const DUE_TOLERANCE_MS = 2 * 60 * 60 * 1000
 /** Délai de grâce avant de relancer une demande confirmée sans prochaine tentative planifiée. */
 const NEW_CONFIRMATION_GRACE_MS = 60 * 60 * 1000
 
@@ -80,12 +84,12 @@ async function escalatePersistentFailures(now: Date, report: SweepReport): Promi
   }
 }
 
-async function retryDue(now: Date, report: SweepReport): Promise<void> {
+async function retryDue(now: Date, report: SweepReport, outOfBudget: () => boolean): Promise<void> {
   const regs = await prisma.artitudeRegistration.findMany({
     where: {
       status: 'CONFIRMED',
       OR: [
-        { gmbNextAttemptAt: { lte: now } },
+        { gmbNextAttemptAt: { lte: new Date(now.getTime() + DUE_TOLERANCE_MS) } },
         { gmbNextAttemptAt: null, confirmedAt: { lte: new Date(now.getTime() - NEW_CONFIRMATION_GRACE_MS) } },
       ],
     },
@@ -93,6 +97,7 @@ async function retryDue(now: Date, report: SweepReport): Promise<void> {
     take: BATCH_LIMIT,
   })
   for (const reg of regs) {
+    if (outOfBudget()) break
     await guarded(report, 'retry', async () => {
       report.retried++
       await provisionRegistration(reg.publicId)
@@ -150,14 +155,22 @@ async function checkVerifications(now: Date, report: SweepReport): Promise<void>
 }
 
 /** Traitement quotidien : relances, escalades, alerte de plafond, purge et contrôle des vérifications. */
-export async function runDailySweep(now: Date = new Date()): Promise<SweepReport> {
+export async function runDailySweep(
+  now: Date = new Date(),
+  options: { clock?: () => number; retryBudgetMs?: number } = {},
+): Promise<SweepReport> {
+  const clock = options.clock ?? Date.now
+  const startedAt = clock()
+  const budget = options.retryBudgetMs ?? RETRY_BUDGET_MS
+  const outOfBudget = () => clock() - startedAt >= budget
   const report: SweepReport = { retried: 0, escalated: 0, purged: 0, verified: 0, neverVerified: 0, dailyCapAlert: false, errors: 0 }
   const steps: Array<[string, () => Promise<void>]> = [
     ['escalation', () => escalatePersistentFailures(now, report)],
-    ['retries', () => retryDue(now, report)],
-    ['daily cap', () => alertIfCapBlocked(now, report)],
     ['purge', () => purgePending(now, report)],
     ['verifications', () => checkVerifications(now, report)],
+    ['daily cap', () => alertIfCapBlocked(now, report)],
+    // Les relances (longues) passent en dernier : elles ne doivent jamais empêcher la purge ni les contrôles.
+    ['retries', () => retryDue(now, report, outOfBudget)],
   ]
   for (const [what, step] of steps) await guarded(report, what, step)
   return report
