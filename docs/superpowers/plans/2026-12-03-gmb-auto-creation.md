@@ -502,12 +502,13 @@ Elle montre le bouton « Confirmer mon inscription » puis le résultat, et, si 
 - Produces :
   - `provisionRegistration(publicId: string, options?: { sleep?: (ms: number) => Promise<void> }): Promise<void>` : ne lève jamais d'erreur et consigne tout en base.
   - `uploadPendingPhotos(reg): Promise<{ failed: string[] }>`
-  - `prepareVerification(reg): Promise<void>`, partagée avec la tâche 8.
+  - `finalizeIfVerified(reg): Promise<boolean>` : si `hasVoiceOfMerchant` est vrai et que `getLocationMetadata` renvoie `mapsUri`, renseigne `ArtitudeArtist.googleBusinessProfileUrl` avec `mapsUri`, passe la demande en `VERIFIED`, envoie la dernière vague de photos (`uploadPendingPhotos`, alerte `PHOTO_REJECTED` si une photo reste refusée) puis `sendVerifiedEmail(reg, mapsUri)` ; renvoie `false` sans rien changer si l'une des deux conditions manque ; ne modifie jamais `isActive`.
+  - `prepareVerification(reg): Promise<void>` : `fetchVerificationOptions` ; si `AUTO` est proposé, `verifyLocation(AUTO)` puis statut `VERIFICATION_IN_PROGRESS` (aucun e-mail à l'artiste) ; sinon `NEEDS_REVIEW`, alerte `NO_VERIFICATION_METHOD` et `sendPendingReviewEmail`.
 
 - [ ] **Step 1 : écrire les tests qui échouent**
 
 ```ts
-test('parcours nominal: recherche, création, photos, AWAITING_VERIFICATION, e-mail', ...)
+test('parcours nominal: recherche, création, photos, verify AUTO, VERIFICATION_IN_PROGRESS, aucun e-mail à l\'artiste', ...)
 test('requestId identique à chaque tentative', ...)
 test('verrou: un second appel concurrent ne fait rien', ...)   // Review Focus 2 ; updateMany sur gmbLockedUntil
 test('gmbLocationName déjà présent: pas de seconde création', ...)
@@ -519,15 +520,20 @@ test('skipDuplicateCheck: pas de recherche', ...)
 test('plafond de 50 atteint sur 24 h: reste CONFIRMED, pas de création', ...)
 test('photo refusée: fiche créée, autres photos envoyées, URL absente de gmbUploadedPhotos', ...) // Review Focus 3
 test('photo déjà envoyée: pas de second envoi', ...)
-test('AUTO proposé: verify lancé sans e-mail de choix de méthode', ...)
-test('aucune méthode utilisable: NEEDS_REVIEW, alerte NO_VERIFICATION_METHOD, e-mail d\'attente', ...)
-test('hasVoiceOfMerchant déjà vrai: passe en vérifié', ...)
+test('AUTO proposé: verifyLocation(AUTO) appelé, pas d\'e-mail de choix de méthode', ...)
+test('seulement OFFLINE_VIDEO ou aucune option: NEEDS_REVIEW, alerte NO_VERIFICATION_METHOD, e-mail d\'attente', ...)
+test('finalizeIfVerified: hasVoiceOfMerchant et mapsUri: VERIFIED, URL écrite dans ArtitudeArtist, e-mail de fin', ...)
+test('finalizeIfVerified: hasVoiceOfMerchant vrai sans mapsUri: reste en cours, rien d\'écrit', ...)
+test('finalizeIfVerified: hasVoiceOfMerchant faux: reste VERIFICATION_IN_PROGRESS', ...)
+test('finalizeIfVerified: isActive jamais modifié', ...)
+test('finalizeIfVerified: photo encore refusée: alerte PHOTO_REJECTED, VERIFIED quand même', ...)
+test('échec de sendX/alertTeam: n\'interrompt jamais la machine à états (try/catch)', ...)
 ```
 
 - [ ] **Step 2 : lancer `pnpm test` et vérifier l'échec**
 - [ ] **Step 3 : implémenter**
 
-Le verrou dure 5 minutes. Le contrôle du plafond compte les lignes dont `gmbCreatedAt` date de moins de 24 h. Méthodes utilisables sur la page : celles renvoyées par Google, limitées à `ADDRESS`, `PHONE_CALL`, `SMS`, `EMAIL` et `AUTO` (`VETTED_PARTNER` et `OFFLINE_VIDEO` sont écartées). La réussite de la vérification est confiée à `finalizeIfVerified` (tâche 8), injectée dans ce module.
+Le verrou dure 5 minutes. Le contrôle du plafond compte les lignes dont `gmbCreatedAt` date de moins de 24 h. Seule la méthode `AUTO` est utilisable (`OFFLINE_VIDEO` et les méthodes à code sont écartées : la page de saisie du code n'existe pas, tâche 8 reportée). La demande attend ensuite `hasVoiceOfMerchant` (environ 3 h) : le contrôle est fait à la création puis par le traitement quotidien (tâche 9) via `finalizeIfVerified`. Les photos sont envoyées avec `addMedia` (3 temps) ; une photo refusée (`GmbApiError` non réessayable) est notée comme refusée et n'arrête pas la création. Chaque appel `send*` ou `alertTeam` (qui lèvent une erreur en cas d'échec) est entouré d'un `try/catch`. Le `provisionRegistration` de la tâche 6 est aujourd'hui un module vide à remplacer.
 
 - [ ] **Step 4 : lancer `pnpm test` et vérifier le succès**
 - [ ] **Step 5 : commiter (`feat(registration): provision Google location after confirmation`)**
