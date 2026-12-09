@@ -367,7 +367,21 @@
         "validationPostalCode": "Code postal invalide (4 à 6 chiffres).",
         "validationCity": "Veuillez indiquer la ville.",
         "validationWebsite": "URL invalide. Exemple : https://monatelier.fr",
-        "validationConsent": "Veuillez accepter les conditions pour continuer."
+        "validationConsent": "Veuillez accepter les conditions pour continuer.",
+        "fieldPublicAccess": "Votre atelier reçoit-il du public ?",
+        "publicAccessHours": "Oui, aux horaires indiqués",
+        "publicAccessAppointment": "Uniquement sur rendez-vous",
+        "publicAccessNo": "Non",
+        "validationPublicAccess": "Veuillez indiquer si votre atelier reçoit du public.",
+        "termsLabel": "J'ai lu et j'accepte les conditions. Je consens expressément à la création automatique d'une fiche Google publique à partir des données et des photos que je fournis. Cette fiche est la propriété d'InRealArt ; elle peut m'être restituée, ou être retirée, sous 7 jours ouvrés sur simple demande à {email}.",
+        "validationTerms": "Veuillez accepter les conditions pour continuer.",
+        "newsletterLabel": "Je souhaite recevoir les actualités InRealArt (facultatif).",
+        "progressSendConfirmation": "Envoi de l'e-mail de confirmation",
+        "errorTurnstile": "La vérification anti-robot a échoué ou a expiré. Veuillez la refaire puis réessayer : vos informations et vos photos sont conservées.",
+        "errorTurnstileMissing": "Veuillez réaliser la vérification anti-robot avant d'envoyer.",
+        "errorEmailFailed": "L'e-mail de confirmation n'a pas pu être envoyé. Veuillez réessayer : votre demande est conservée, il n'est pas nécessaire de renvoyer les photos.",
+        "successAutoTitle": "Plus qu'une étape !",
+        "successAutoDesc": "Consultez votre boîte mail (et vos courriers indésirables) : nous venons de vous envoyer un e-mail de confirmation. Après avoir cliqué sur le lien, plus rien d'autre n'est à faire : votre fiche Google sera créée automatiquement."
     },
     "faq": {
         "eyebrow": "Des Réponses Claires",

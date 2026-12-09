@@ -347,7 +347,21 @@
         "validationPostalCode": "Invalid postal code (4 to 6 digits).",
         "validationCity": "Please enter the city.",
         "validationWebsite": "Invalid URL. Example: https://mystudio.com",
-        "validationConsent": "Please accept the terms to continue."
+        "validationConsent": "Please accept the terms to continue.",
+        "fieldPublicAccess": "Is your studio open to the public?",
+        "publicAccessHours": "Yes, during the stated hours",
+        "publicAccessAppointment": "By appointment only",
+        "publicAccessNo": "No",
+        "validationPublicAccess": "Please indicate whether your studio is open to the public.",
+        "termsLabel": "I have read and accept the terms. I expressly consent to the automatic creation of a public Google listing from the data and photos I provide. This listing is the property of InRealArt; it can be returned to me, or removed, within 7 working days upon simple request to {email}.",
+        "validationTerms": "Please accept the terms to continue.",
+        "newsletterLabel": "I would like to receive InRealArt news (optional).",
+        "progressSendConfirmation": "Sending the confirmation e-mail",
+        "errorTurnstile": "The anti-bot check failed or expired. Please complete it again and retry: your information and photos have been kept.",
+        "errorTurnstileMissing": "Please complete the anti-bot check before submitting.",
+        "errorEmailFailed": "The confirmation e-mail could not be sent. Please try again: your request has been kept, there is no need to upload the photos again.",
+        "successAutoTitle": "One last step!",
+        "successAutoDesc": "Check your mailbox (and your spam folder): we have just sent you a confirmation e-mail. Once you have clicked the link, nothing else is required: your Google listing will be created automatically."
     },
     "faq": {
         "eyebrow": "Clear Answers",

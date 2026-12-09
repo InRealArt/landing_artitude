@@ -6,6 +6,8 @@ import { useGsapReveal } from '@/hooks/useGsapReveal'
 import type { Dictionary } from '@/lib/dictionaries'
 import HoursGrid, { defaultHours, DayHours } from '@/components/ui/HoursGrid'
 import PhotoUploadZone from '@/components/ui/PhotoUploadZone'
+import TurnstileWidget, { type TurnstileHandle } from '@/components/ui/TurnstileWidget'
+import { registerEndpoint, mapRegisterError } from '@/lib/registration/form-gate'
 
 const MAX_PHOTO_SIZE = 1 * 1024 * 1024 // 1 MB
 
@@ -248,7 +250,22 @@ function ProgressModal({
   return createPortal(content, document.body)
 }
 
-export default function RegisterSection({ dict, lang }: { dict: Dictionary; lang: string }) {
+// NEXT_PUBLIC_* est inliné au build ; lu côté client uniquement pour le nouveau flux.
+const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? ''
+
+export default function RegisterSection({
+  dict,
+  lang,
+  autoCreationEnabled = false,
+  listingContactEmail = '',
+}: {
+  dict: Dictionary
+  lang: string
+  /** Drapeau serveur GMB_AUTO_CREATION_ENABLED. Désactivé : formulaire et endpoint historiques, strictement inchangés. */
+  autoCreationEnabled?: boolean
+  /** Seule adresse exposée pour la restitution / le retrait de la fiche (LISTING_CONTACT_EMAIL). */
+  listingContactEmail?: string
+}) {
   const d = dict.register
   const sectionRef = useRef<HTMLDivElement>(null)
   useGsapReveal(sectionRef as React.RefObject<HTMLElement>, { y: 30 })
@@ -287,9 +304,14 @@ export default function RegisterSection({ dict, lang }: { dict: Dictionary; lang
   const [atelierName, setAtelierName] = useState('')
   const [website, setWebsite] = useState('')
   const [discipline, setDiscipline] = useState('')
+  // Avec le nouveau flux, `consent` est la case des conditions (obligatoire).
   const [consent, setConsent] = useState(false)
+  const [newsletterConsent, setNewsletterConsent] = useState(false)
 
   // Step 2
+  const [publicAccess, setPublicAccess] = useState('')
+  const [turnstileToken, setTurnstileToken] = useState('')
+  const turnstileRef = useRef<TurnstileHandle>(null)
   const [address, setAddress] = useState('')
   const [postalCode, setPostalCode] = useState('')
   const [city, setCity] = useState('')
@@ -320,6 +342,10 @@ export default function RegisterSection({ dict, lang }: { dict: Dictionary; lang
   const inputCls = 'w-full bg-white border border-borderLight focus:border-inkBlack outline-none px-4 py-3 text-xs text-inkBlack font-sans transition-colors'
   const labelCls = 'block text-[10px] uppercase tracking-wider text-inkBlack font-semibold font-display'
 
+  const consentMsg = autoCreationEnabled ? d.validationTerms : d.validationConsent
+  const publicAccessError = (): Record<string, string> =>
+    autoCreationEnabled && !publicAccess ? { publicAccess: d.validationPublicAccess } : {}
+
   const handleNext = () => {
     setFieldErrors({})
     if (step === 1) {
@@ -327,7 +353,7 @@ export default function RegisterSection({ dict, lang }: { dict: Dictionary; lang
         validationFirstName: d.validationFirstName, validationLastName: d.validationLastName, validationEmail: d.validationEmail,
         validationPhone: d.validationPhone, validationAtelier: d.validationAtelier,
         validationDiscipline: d.validationDiscipline, validationWebsite: d.validationWebsite,
-        validationConsent: d.validationConsent,
+        validationConsent: consentMsg,
       }
       const errors = validateStep1({ firstName, lastName, email, phone, atelierName, discipline, website, consent }, msgs)
       if (Object.keys(errors).length > 0) { setFieldErrors(errors); return }
@@ -337,7 +363,7 @@ export default function RegisterSection({ dict, lang }: { dict: Dictionary; lang
         validationAddress: d.validationAddress, validationPostalCode: d.validationPostalCode,
         validationCity: d.validationCity,
       }
-      const errors = validateStep2({ address, postalCode, city, country }, msgs)
+      const errors = { ...validateStep2({ address, postalCode, city, country }, msgs), ...publicAccessError() }
       if (Object.keys(errors).length > 0) { setFieldErrors(errors); return }
     }
     setStep((s) => Math.min(s + 1, 5))
@@ -361,7 +387,7 @@ export default function RegisterSection({ dict, lang }: { dict: Dictionary; lang
       validationFirstName: d.validationFirstName, validationLastName: d.validationLastName, validationEmail: d.validationEmail,
       validationPhone: d.validationPhone, validationAtelier: d.validationAtelier,
       validationDiscipline: d.validationDiscipline, validationWebsite: d.validationWebsite,
-      validationConsent: d.validationConsent,
+      validationConsent: consentMsg,
     }
     const step1Errors = validateStep1({ firstName, lastName, email, phone, atelierName, discipline, website, consent }, step1Msgs)
     if (Object.keys(step1Errors).length > 0) {
@@ -373,7 +399,7 @@ export default function RegisterSection({ dict, lang }: { dict: Dictionary; lang
       validationAddress: d.validationAddress, validationPostalCode: d.validationPostalCode,
       validationCity: d.validationCity,
     }
-    const step2Errors = validateStep2({ address, postalCode, city, country }, step2Msgs)
+    const step2Errors = { ...validateStep2({ address, postalCode, city, country }, step2Msgs), ...publicAccessError() }
     if (Object.keys(step2Errors).length > 0) {
       setFieldErrors(step2Errors)
       setStep(2)
@@ -410,13 +436,23 @@ export default function RegisterSection({ dict, lang }: { dict: Dictionary; lang
       }
     }
 
+    if (autoCreationEnabled && !turnstileToken) {
+      setErrorMsg(d.errorTurnstileMissing)
+      return
+    }
+
     setSubmitting(true)
 
-    const initialSteps = INITIAL_STEPS({
-      progressValidate: d.progressValidate,
-      progressExcel: d.progressExcel,
-      progressEmail: d.progressEmail,
-    })
+    const initialSteps: ProgressStep[] = autoCreationEnabled
+      ? [
+          { id: 'validate', labelKey: d.progressValidate, status: 'pending' },
+          { id: 'email', labelKey: d.progressSendConfirmation, status: 'pending' },
+        ]
+      : INITIAL_STEPS({
+          progressValidate: d.progressValidate,
+          progressExcel: d.progressExcel,
+          progressEmail: d.progressEmail,
+        })
 
     setProgressSteps(initialSteps)
     setProgressError(null)
@@ -438,7 +474,16 @@ export default function RegisterSection({ dict, lang }: { dict: Dictionary; lang
       fd.append('postalCode', postalCode)
       fd.append('locality', city)
       fd.append('regionCode', country)
-      fd.append('consent', String(consent))
+      if (autoCreationEnabled) {
+        // Champs attendus par lib/registration/parse.ts
+        fd.append('discipline', discipline)
+        fd.append('publicAccess', publicAccess)
+        fd.append('termsAccepted', String(consent))
+        fd.append('newsletterConsent', String(newsletterConsent))
+        fd.append('turnstileToken', turnstileToken)
+      } else {
+        fd.append('consent', String(consent))
+      }
       if (website) fd.append('websiteUri', website)
       if (description) fd.append('description', description)
       fd.append('hours', JSON.stringify(hours))
@@ -459,8 +504,9 @@ export default function RegisterSection({ dict, lang }: { dict: Dictionary; lang
 
       setProgressSteps((prev) => updateStep(prev, 'validate', 'done'))
 
-      // Step 2 — Excel generation (server-side, signaled via timing)
-      setProgressSteps((prev) => updateStep(prev, 'excel', 'running'))
+      // Step 2 — Excel generation (server-side, signaled via timing).
+      // Nouveau flux : pas d'étape Excel, l'envoi de l'e-mail de confirmation démarre directement.
+      setProgressSteps((prev) => updateStep(prev, autoCreationEnabled ? 'email' : 'excel', 'running'))
 
       // Both Excel generation and email sending happen in one API call.
       // The timer animates the Excel→Email transition in the progress modal.
@@ -468,6 +514,7 @@ export default function RegisterSection({ dict, lang }: { dict: Dictionary; lang
       // so the error handler can reset both steps accurately.
       let timerFired = false
       const emailStartTimer = setTimeout(() => {
+        if (autoCreationEnabled) return
         timerFired = true
         setProgressSteps((prev) => {
           const updated = updateStep(prev, 'excel', 'done')
@@ -477,7 +524,7 @@ export default function RegisterSection({ dict, lang }: { dict: Dictionary; lang
 
       let res: Response
       try {
-        res = await fetch('/api/gmb/create-location', {
+        res = await fetch(registerEndpoint(autoCreationEnabled), {
           method: 'POST',
           body: fd,
         })
@@ -494,6 +541,7 @@ export default function RegisterSection({ dict, lang }: { dict: Dictionary; lang
           if (!current) return prev
           return updateStep(prev, current.id, 'error')
         })
+        if (autoCreationEnabled) { turnstileRef.current?.reset(); setTurnstileToken('') }
         setProgressError(d.errorGeneric)
         setSubmitting(false)
         return
@@ -503,7 +551,11 @@ export default function RegisterSection({ dict, lang }: { dict: Dictionary; lang
 
       if (!res.ok) {
         const body = await res.json().catch(() => ({ error: d.errorGeneric }))
-        const msg = (body as { error?: string }).error ?? d.errorGeneric
+        // Nouveau flux : le jeton Turnstile est à usage unique, on relance le widget (formulaire et photos conservés).
+        if (autoCreationEnabled) { turnstileRef.current?.reset(); setTurnstileToken('') }
+        const msg = autoCreationEnabled
+          ? mapRegisterError(res.status, body, { generic: d.errorGeneric, turnstile: d.errorTurnstile, emailFailed: d.errorEmailFailed })
+          : (body as { error?: string }).error ?? d.errorGeneric
         setProgressSteps((prev) => {
           if (timerFired) {
             const s1 = updateStep(prev, 'email', 'error')
@@ -545,6 +597,7 @@ export default function RegisterSection({ dict, lang }: { dict: Dictionary; lang
     setProgressError(null)
     setStep(1)
     setFirstName(''); setLastName(''); setEmail(''); setPhone(''); setAtelierName(''); setWebsite(''); setDiscipline(''); setConsent(false)
+    setNewsletterConsent(false); setPublicAccess(''); setTurnstileToken('')
     setAddress(''); setPostalCode(''); setCity(''); setCountry('FR'); setDescription(''); setHours(defaultHours())
     setPhotoCover(null); setPhotoExterior1(null); setPhotoExterior2(null); setPhotoExterior3(null)
     setPhotoInterior1(null); setPhotoInterior2(null); setPhotoInterior3(null); setPhotoInterior4(null)
@@ -671,10 +724,25 @@ export default function RegisterSection({ dict, lang }: { dict: Dictionary; lang
                       onChange={(e) => setConsent(e.target.checked)}
                       className="mt-1 h-4 w-4 accent-inkBlack border-borderLight"
                     />
-                    <span className="text-[11px] text-grayText font-light leading-snug font-sans">{d.consent}</span>
+                    <span className="text-[11px] text-grayText font-light leading-snug font-sans">
+                      {/* TEXTE JURIDIQUE PROVISOIRE (dictionnaires : register.termsLabel) : à faire valider par un juriste avant toute mise en production. */}
+                      {autoCreationEnabled ? d.termsLabel.replace('{email}', listingContactEmail) : d.consent}
+                    </span>
                   </label>
                   <FieldError msg={fieldErrors.consent} />
                 </div>
+
+                {autoCreationEnabled && (
+                  <label className="flex items-start gap-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={newsletterConsent}
+                      onChange={(e) => setNewsletterConsent(e.target.checked)}
+                      className="mt-1 h-4 w-4 accent-inkBlack border-borderLight"
+                    />
+                    <span className="text-[11px] text-grayText font-light leading-snug font-sans">{d.newsletterLabel}</span>
+                  </label>
+                )}
               </div>
             )}
 
@@ -719,6 +787,32 @@ export default function RegisterSection({ dict, lang }: { dict: Dictionary; lang
                   />
                   <span className="text-[9px] text-grayText font-sans">{description.length}/750</span>
                 </div>
+
+                {autoCreationEnabled && (
+                  <fieldset className="space-y-3 min-w-0">
+                    <legend className={labelCls}>{d.fieldPublicAccess}</legend>
+                    <div className="flex flex-col sm:flex-row gap-3 sm:gap-6">
+                      {[
+                        { value: 'HOURS', label: d.publicAccessHours },
+                        { value: 'APPOINTMENT', label: d.publicAccessAppointment },
+                        { value: 'NO', label: d.publicAccessNo },
+                      ].map((opt) => (
+                        <label key={opt.value} className="flex items-center gap-2 cursor-pointer text-xs text-inkBlack font-sans">
+                          <input
+                            type="radio"
+                            name="publicAccess"
+                            value={opt.value}
+                            checked={publicAccess === opt.value}
+                            onChange={() => setPublicAccess(opt.value)}
+                            className="h-4 w-4 accent-inkBlack"
+                          />
+                          {opt.label}
+                        </label>
+                      ))}
+                    </div>
+                    <FieldError msg={fieldErrors.publicAccess} />
+                  </fieldset>
+                )}
 
                 <div className="space-y-3">
                   <label className={labelCls}>{d.fieldHours}</label>
@@ -793,8 +887,18 @@ export default function RegisterSection({ dict, lang }: { dict: Dictionary; lang
                   <PhotoUploadZone label={d.photoArtwork5} hint={d.photoHint} value={photoArtwork5} onChange={setPhotoArtwork5} />
                 </div>
 
+                {autoCreationEnabled && TURNSTILE_SITE_KEY && (
+                  <TurnstileWidget
+                    ref={turnstileRef}
+                    siteKey={TURNSTILE_SITE_KEY}
+                    lang={lang}
+                    onToken={(token) => { setTurnstileToken(token); setErrorMsg(null) }}
+                    onExpire={() => setTurnstileToken('')}
+                  />
+                )}
+
                 {errorMsg && (
-                  <p className="text-center text-xs text-red-600 font-sans">{errorMsg}</p>
+                  <p role="alert" className="text-center text-xs text-red-600 font-sans">{errorMsg}</p>
                 )}
               </div>
             )}
@@ -848,8 +952,8 @@ export default function RegisterSection({ dict, lang }: { dict: Dictionary; lang
                 </button>
                 <div className="h-14 w-14 border border-inkBlack flex items-center justify-center text-inkBlack text-2xl">✓</div>
                 <div className="space-y-2">
-                  <h3 className="font-serif text-2xl text-inkBlack">{d.successTitle}</h3>
-                  <p className="text-xs text-grayText max-w-md mx-auto font-sans">{d.successDesc}</p>
+                  <h3 className="font-serif text-2xl text-inkBlack">{autoCreationEnabled ? d.successAutoTitle : d.successTitle}</h3>
+                  <p className="text-xs text-grayText max-w-md mx-auto font-sans">{autoCreationEnabled ? d.successAutoDesc : d.successDesc}</p>
                 </div>
                 <button onClick={handleReset} className="btn-mag">{d.successReset}</button>
               </div>

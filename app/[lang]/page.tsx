@@ -12,6 +12,7 @@ import TeamSection from '@/components/sections/TeamSection'
 import RegisterSection from '@/components/sections/RegisterSection'
 import NewsletterSection from '@/components/sections/NewsletterSection'
 import FaqSection from '@/components/sections/FaqSection'
+import { isAutoCreationEnabled, listingContactEmail } from '@/lib/registration/config'
 
 export default async function Home({ params }: { params: Promise<{ lang: string }> }) {
   const { lang } = await params
@@ -31,7 +32,12 @@ export default async function Home({ params }: { params: Promise<{ lang: string 
         <IndexSection dict={dict} />
         <StatsSection dict={dict} />
         <TeamSection dict={dict} />
-        <RegisterSection dict={dict} lang={lang} />
+        <RegisterSection
+          dict={dict}
+          lang={lang}
+          autoCreationEnabled={isAutoCreationEnabled()}
+          listingContactEmail={listingContactEmail()}
+        />
         <NewsletterSection dict={dict} locale={lang} />
         <FaqSection dict={dict} />
       </main>

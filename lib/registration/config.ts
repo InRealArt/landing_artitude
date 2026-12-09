@@ -8,6 +8,11 @@ export function isAutoCreationEnabled(): boolean {
   return process.env.GMB_AUTO_CREATION_ENABLED === 'true'
 }
 
+/** Seule adresse exposée au public (formulaire) pour la restitution / le retrait d'une fiche. */
+export function listingContactEmail(): string {
+  return process.env.LISTING_CONTACT_EMAIL?.trim() || 'teaminrealart@gmail.com'
+}
+
 export function siteUrl(): string {
   return (process.env.NEXT_PUBLIC_SITE_URL ?? '').replace(/\/+$/, '')
 }
