@@ -46,3 +46,6 @@ next-env.d.ts
 
 # Consignes locales pour Claude
 CLAUDE.md
+
+# Données et état du test réel GMB
+.gmb-live-test.json
