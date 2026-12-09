@@ -49,7 +49,11 @@ export async function deleteR2Prefix(prefix: string): Promise<void> {
     )
     const keys = (page.Contents ?? []).flatMap((o) => (o.Key ? [{ Key: o.Key }] : []))
     if (keys.length > 0) {
-      await r2.send(new DeleteObjectsCommand({ Bucket: R2_BUCKET_NAME, Delete: { Objects: keys, Quiet: true } }))
+      // Quiet: seules les erreurs sont renvoyées ; elles ne doivent jamais passer inaperçues (purge RGPD).
+      const result = await r2.send(new DeleteObjectsCommand({ Bucket: R2_BUCKET_NAME, Delete: { Objects: keys, Quiet: true } }))
+      if (result?.Errors && result.Errors.length > 0) {
+        throw new Error(`deleteR2Prefix: ${result.Errors.length} objet(s) non supprimé(s)`)
+      }
     }
     continuationToken = page.IsTruncated ? page.NextContinuationToken : undefined
   } while (continuationToken)

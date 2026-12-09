@@ -19,6 +19,7 @@ export type AlertKind =
   | 'NEVER_VERIFIED'
   | 'PHOTO_REJECTED'
   | 'GOOGLE_REJECTED'
+  | 'GOOGLE_AUTH'
 
 /** Champs de l'inscription (ArtitudeRegistration) utilisés par les e-mails. */
 export type RegistrationForNotify = {
@@ -50,6 +51,7 @@ const ALERT_LABELS: Record<AlertKind, string> = {
   NEVER_VERIFIED: 'Fiche jamais vérifiée ni publiée',
   PHOTO_REJECTED: 'Photo refusée par Google',
   GOOGLE_REJECTED: 'Fiche refusée par Google',
+  GOOGLE_AUTH: 'Authentification Google refusée (jeton OAuth) : aucune fiche ne peut être créée',
 }
 
 const dictionaries = { fr: fr.registration.emails, en: en.registration.emails }
@@ -157,7 +159,13 @@ async function buildExcel(reg: RegistrationForNotify): Promise<Buffer> {
 
 /** Alerte interne avec l'Excel d'import manuel Google Business Profile en pièce jointe. */
 export async function alertTeam(kind: AlertKind, reg: RegistrationForNotify, detail?: string): Promise<void> {
-  const excel = await buildExcel(reg)
+  let excel: Buffer | null = null
+  try {
+    excel = await buildExcel(reg)
+  } catch (err) {
+    // L'alerte prime sur la pièce jointe (ex. modèle Excel absent du bundle) ; jamais de message d'erreur dans les journaux.
+    console.error('[registration] alert excel generation failed:', err instanceof Error ? err.name : 'unknown error')
+  }
   const recipient = process.env.ALERT_RECIPIENT_EMAIL || DEFAULT_TEAM_EMAIL
   const fullName = `${reg.firstName} ${reg.lastName}`
   await sendBrevo({
@@ -173,8 +181,10 @@ export async function alertTeam(kind: AlertKind, reg: RegistrationForNotify, det
       `  <li><strong>Téléphone :</strong> ${escapeHtml(reg.phone)}</li>`,
       '</ul>',
       detail ? `<p><strong>Détail :</strong><br/>${escapeHtml(detail).replace(/\n/g, '<br/>')}</p>` : '',
-      "<p>L'Excel d'import Google Business Profile est joint pour une création manuelle.</p>",
+      excel
+        ? "<p>L'Excel d'import Google Business Profile est joint pour une création manuelle.</p>"
+        : "<p>Le fichier Excel d'import n'a pas pu être généré : il est à reconstituer manuellement.</p>",
     ].join('\n'),
-    attachment: [{ content: excel.toString('base64'), name: `gmb-import-artitude-${reg.id}.xlsx` }],
+    ...(excel ? { attachment: [{ content: excel.toString('base64'), name: `gmb-import-artitude-${reg.id}.xlsx` }] } : {}),
   })
 }

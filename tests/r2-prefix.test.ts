@@ -40,3 +40,19 @@ test('refuse un préfixe vide', async () => {
   await expect(deleteR2Prefix('')).rejects.toThrow()
   expect(send).not.toHaveBeenCalled()
 })
+
+test('DeleteObjects renvoie des Errors: la suppression échoue', async () => {
+  send
+    .mockResolvedValueOnce({ Contents: [{ Key: 'a/1' }], IsTruncated: false })
+    .mockResolvedValueOnce({ Errors: [{ Key: 'a/1', Code: 'AccessDenied' }] })
+  const { deleteR2Prefix } = await import('@/lib/r2-client')
+  await expect(deleteR2Prefix('a/')).rejects.toThrow(/1/)
+})
+
+test('DeleteObjects avec Errors vide: succès', async () => {
+  send
+    .mockResolvedValueOnce({ Contents: [{ Key: 'a/1' }], IsTruncated: false })
+    .mockResolvedValueOnce({ Errors: [] })
+  const { deleteR2Prefix } = await import('@/lib/r2-client')
+  await expect(deleteR2Prefix('a/')).resolves.toBeUndefined()
+})

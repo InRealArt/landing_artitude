@@ -110,6 +110,19 @@ describe('alertes équipe', () => {
     expect(body.htmlContent).toContain('boom')
   })
 
+  test('Excel impossible à générer: alerte envoyée sans pièce jointe, avec mention', async () => {
+    const { generateGmbExcel } = await import('@/lib/gmb-excel')
+    vi.mocked(generateGmbExcel).mockRejectedValueOnce(new Error('ENOENT template ada@example.com'))
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await alertTeam('PERSISTENT_FAILURE', reg(), 'boom')
+    const body = lastBody()
+    expect(body.attachment).toBeUndefined()
+    expect(body.htmlContent).toContain('boom')
+    expect(body.htmlContent).toMatch(/n'a pas pu être généré/)
+    expect(JSON.stringify(spy.mock.calls)).not.toContain('ada@example.com')
+    spy.mockRestore()
+  })
+
   test('destinataire configurable', async () => {
     vi.stubEnv('ALERT_RECIPIENT_EMAIL', 'ops@inrealart.com')
     await alertTeam('DAILY_CAP', reg())
