@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 const h = vi.hoisted(() => {
@@ -37,7 +38,7 @@ const h = vi.hoisted(() => {
   return {
     rows, prismaMock,
     provisionRegistration: vi.fn(), finalizeIfVerified: vi.fn(),
-    deleteR2Keys: vi.fn(), alertTeam: vi.fn(), sendPendingReviewEmail: vi.fn(),
+    deleteR2Keys: vi.fn(), alertTeam: vi.fn(), sendPendingReviewEmail: vi.fn(), sendVerificationRequestEmail: vi.fn(),
   }
 })
 
@@ -46,7 +47,9 @@ vi.mock('@/lib/r2-client', () => ({ deleteR2Keys: h.deleteR2Keys }))
 vi.mock('@/lib/registration/provision', () => ({
   provisionRegistration: h.provisionRegistration, finalizeIfVerified: h.finalizeIfVerified,
 }))
-vi.mock('@/lib/registration/notify', () => ({ alertTeam: h.alertTeam, sendPendingReviewEmail: h.sendPendingReviewEmail }))
+vi.mock('@/lib/registration/notify', () => ({
+  alertTeam: h.alertTeam, sendPendingReviewEmail: h.sendPendingReviewEmail, sendVerificationRequestEmail: h.sendVerificationRequestEmail,
+}))
 
 import { GmbApiError } from '@/lib/gmb/api'
 import { runDailySweep } from '@/lib/registration/sweep'
@@ -80,6 +83,7 @@ beforeEach(() => {
   h.deleteR2Keys.mockResolvedValue(undefined)
   h.alertTeam.mockResolvedValue(undefined)
   h.sendPendingReviewEmail.mockResolvedValue(undefined)
+  h.sendVerificationRequestEmail.mockResolvedValue(undefined)
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
@@ -428,5 +432,68 @@ describe('correctifs de la revue finale', () => {
     reg({ status: 'PENDING_CONFIRMATION', createdAt: daysAgo(40), confirmedAt: null, confirmationExpiresAt: daysAgo(10) })
     await runDailySweep(NOW)
     expect(h.rows).toHaveLength(0)
+  })
+})
+
+describe('rappel de vérification par SMS', () => {
+  const DAY = 24 * 3600_000
+  // verificationExpiresAt = entrée en AWAITING_VERIFICATION + 60 jours
+  const awaiting = (daysSinceEntry: number, o: Record<string, any> = {}) =>
+    reg({
+      status: 'AWAITING_VERIFICATION', verificationTokenHash: 'old-hash', verificationAttempts: 0,
+      verificationExpiresAt: new Date(NOW.getTime() + (60 - daysSinceEntry) * DAY), reminderSentAt: null, gmbVerificationName: null,
+      gmbLocationName: 'locations/1', ...o,
+    })
+
+  test('3 jours sans SMS demandé : un rappel, nouveau jeton (hash remplacé), reminderSentAt posé', async () => {
+    const r = awaiting(3)
+    const report = await runDailySweep(NOW)
+    expect(h.sendVerificationRequestEmail).toHaveBeenCalledTimes(1)
+    const [sentReg, token] = h.sendVerificationRequestEmail.mock.calls[0]
+    expect(sentReg.id).toBe(r.id)
+    expect(r.verificationTokenHash).toBe(createHash('sha256').update(token).digest('hex'))
+    expect(r.verificationTokenHash).not.toBe('old-hash')
+    expect(r.reminderSentAt).toEqual(NOW)
+    expect(r.status).toBe('AWAITING_VERIFICATION')
+    expect(report.reminded).toBe(1)
+  })
+
+  test('un seul rappel : le passage suivant ne renvoie rien', async () => {
+    awaiting(5)
+    await runDailySweep(NOW)
+    await runDailySweep(new Date(NOW.getTime() + DAY))
+    expect(h.sendVerificationRequestEmail).toHaveBeenCalledTimes(1)
+  })
+
+  test('moins de 3 jours, SMS déjà lancé ou rappel déjà envoyé : aucun rappel', async () => {
+    awaiting(2)
+    awaiting(10, { gmbVerificationName: 'locations/1/verifications/2' })
+    awaiting(10, { reminderSentAt: daysAgo(1) })
+    const report = await runDailySweep(NOW)
+    expect(h.sendVerificationRequestEmail).not.toHaveBeenCalled()
+    expect(report.reminded).toBe(0)
+  })
+
+  test('échec de l’e-mail : ancien jeton rétabli, rappel retenté au passage suivant', async () => {
+    const r = awaiting(4)
+    h.sendVerificationRequestEmail.mockRejectedValueOnce(new Error('brevo'))
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const report = await runDailySweep(NOW)
+    expect(r.verificationTokenHash).toBe('old-hash')
+    expect(r.reminderSentAt).toBeNull()
+    expect(report.reminded).toBe(0)
+    expect(report.errors).toBe(1)
+    await runDailySweep(NOW)
+    spy.mockRestore()
+    expect(h.sendVerificationRequestEmail).toHaveBeenCalledTimes(2)
+    expect(r.reminderSentAt).toEqual(NOW)
+  })
+
+  test('jamais lancé depuis 60 jours : escalade NEVER_VERIFIED, pas de rappel', async () => {
+    const r = awaiting(61)
+    await runDailySweep(NOW)
+    expect(r.status).toBe('NEEDS_REVIEW')
+    expect(r.reviewReason).toBe('NEVER_VERIFIED')
+    expect(h.sendVerificationRequestEmail).not.toHaveBeenCalled()
   })
 })
