@@ -12,8 +12,8 @@ importers:
   .:
     dependencies:
       '@InRealArt/prisma-schema':
-        specifier: ^1.4.6
-        version: 1.4.6
+        specifier: ^1.8.0
+        version: 1.8.0
       '@aws-sdk/client-s3':
         specifier: ^3.1075.0
         version: 3.1075.0
@@ -99,8 +99,8 @@ importers:
 
 packages:
 
-  '@InRealArt/prisma-schema@1.4.6':
-    resolution: {integrity: sha512-2FMLLl+Dv+ie9I4u/WmjNMfrrQJ5RqNPgYEj2YiRdE0vSQ74vCRCdgcyAY9WRWTJVLiy172VInbvUj+iZ3UTsw==, tarball: https://npm.pkg.github.com/download/@InRealArt/prisma-schema/1.4.6/4bf259e71d1bfc88782dcdc55f1fdb4bb048c10c}
+  '@InRealArt/prisma-schema@1.8.0':
+    resolution: {integrity: sha512-2VoWGe/uDwQTqZ54LisVC2rYbekF8pg15Uvdnjskjdb0Xrs2lL1o1sJjuZ7Gxyfc7SM6H3EsuG5bWvUpyNLFgw==, tarball: https://npm.pkg.github.com/download/@InRealArt/prisma-schema/1.8.0/9415fca67f68b0fe45473b5b4ddaf5e611fc07d1}
 
   '@alloc/quick-lru@5.2.0':
     resolution: {integrity: sha512-UrcABB+4bUrFABwbluTIBErXwvbsU/V7TZWfmbgJfbkwiBuziS9gxdODUyuiecfdGQ85jglMW6juS3+z5TsKLw==}
@@ -3386,7 +3386,7 @@ packages:
 
 snapshots:
 
-  '@InRealArt/prisma-schema@1.4.6': {}
+  '@InRealArt/prisma-schema@1.8.0': {}
 
   '@alloc/quick-lru@5.2.0': {}
 

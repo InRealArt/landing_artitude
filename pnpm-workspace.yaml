@@ -6,6 +6,7 @@ allowBuilds:
   unrs-resolver: true
 minimumReleaseAgeExclude:
   - '@InRealArt/prisma-schema@1.4.6'
+  - '@InRealArt/prisma-schema@1.8.0'
 onlyBuiltDependencies:
   - sharp
   - unrs-resolver
