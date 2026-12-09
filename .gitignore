@@ -43,3 +43,6 @@ next-env.d.ts
 
 # Prisma Schema
 /src/generated/prisma*
+
+# Consignes locales pour Claude
+CLAUDE.md
