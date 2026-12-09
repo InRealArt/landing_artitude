@@ -139,3 +139,75 @@ describe('alertes équipe', () => {
     expect(html).toContain('Ada Lovelace')
   })
 })
+
+describe('modèles Brevo optionnels', () => {
+  test.each([
+    ['fr', 'BREVO_TEMPLATE_CONFIRMATION_FR'],
+    ['en', 'BREVO_TEMPLATE_CONFIRMATION_EN'],
+  ])('confirmation (%s) : templateId + params, sans htmlContent', async (language, envName) => {
+    vi.stubEnv(envName, '42')
+    await sendConfirmationEmail(reg({ language }), 'tok en/+=')
+    const body = lastBody()
+    expect(body.templateId).toBe(42)
+    expect(body.htmlContent).toBeUndefined()
+    expect(body.subject).toBeUndefined()
+    expect(body.to[0].email).toBe('ada@example.com')
+    expect(body.sender.email).toBe('events@inrealart.com')
+    expect(body.params).toEqual({
+      FIRST_NAME: 'Ada',
+      BUSINESS_NAME: 'Atelier <b>Ada</b>',
+      CONFIRM_URL: `https://artitude.test/${language}/inscription/confirmer?token=tok%20en%2F%2B%3D`,
+      DAYS: '7',
+      CONTACT_EMAIL: 'teaminrealart@gmail.com',
+    })
+  })
+
+  test.each([
+    ['fr', 'BREVO_TEMPLATE_VERIFIED_FR'],
+    ['en', 'BREVO_TEMPLATE_VERIFIED_EN'],
+  ])('fiche vérifiée (%s) : templateId + params', async (language, envName) => {
+    vi.stubEnv(envName, '7')
+    vi.stubEnv('LISTING_CONTACT_EMAIL', 'contact@inrealart.com')
+    await sendVerifiedEmail(reg({ language }), 'https://maps.google.com/?cid=1')
+    const body = lastBody()
+    expect(body.templateId).toBe(7)
+    expect(body.htmlContent).toBeUndefined()
+    expect(body.params).toEqual({
+      FIRST_NAME: 'Ada',
+      BUSINESS_NAME: 'Atelier <b>Ada</b>',
+      MAPS_URL: 'https://maps.google.com/?cid=1',
+      CONTACT_EMAIL: 'contact@inrealart.com',
+    })
+  })
+
+  test('seule la variable de la langue de l’artiste s’applique', async () => {
+    vi.stubEnv('BREVO_TEMPLATE_CONFIRMATION_EN', '42')
+    await sendConfirmationEmail(reg({ language: 'fr' }), 'tok')
+    expect(lastBody().templateId).toBeUndefined()
+    expect(lastBody().htmlContent).toContain('/fr/inscription/confirmer?token=tok')
+  })
+
+  test.each(['', 'abc', '0', '-3', '4.5', '1e3', ' '])('valeur invalide %j ignorée : HTML en ligne', async (value) => {
+    vi.stubEnv('BREVO_TEMPLATE_CONFIRMATION_FR', value)
+    vi.stubEnv('BREVO_TEMPLATE_VERIFIED_FR', value)
+    await sendConfirmationEmail(reg(), 'tok')
+    expect(lastBody().templateId).toBeUndefined()
+    expect(lastBody().htmlContent).toContain('confirmer?token=tok')
+    await sendVerifiedEmail(reg(), 'https://maps.google.com/?cid=1')
+    expect(lastBody().templateId).toBeUndefined()
+    expect(lastBody().htmlContent).toContain('https://maps.google.com/?cid=1')
+  })
+
+  test('le modèle ne s’applique pas à l’e-mail de revue manuelle', async () => {
+    vi.stubEnv('BREVO_TEMPLATE_CONFIRMATION_FR', '42')
+    await sendPendingReviewEmail(reg())
+    expect(lastBody().templateId).toBeUndefined()
+    expect(lastBody().htmlContent).toBeTruthy()
+  })
+
+  test('échec Brevo avec modèle : erreur', async () => {
+    vi.stubEnv('BREVO_TEMPLATE_CONFIRMATION_FR', '42')
+    fetchMock.mockResolvedValue(new Response('bad', { status: 400 }))
+    await expect(sendConfirmationEmail(reg(), 'tok')).rejects.toThrow(/Brevo/)
+  })
+})

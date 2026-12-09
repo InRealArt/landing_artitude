@@ -79,6 +79,22 @@ async function sendBrevo(payload: Record<string, unknown>): Promise<void> {
   if (!res.ok) throw new Error(`Brevo email failed (${res.status}): ${await res.text().catch(() => '')}`)
 }
 
+/** Identifiant d'un modèle Brevo (entier strictement positif) ; absent ou invalide : e-mail HTML en ligne. */
+function templateIdFor(name: string): number | undefined {
+  const raw = process.env[name]?.trim()
+  if (!raw || !/^[1-9]\d{0,9}$/.test(raw)) return undefined
+  return Number(raw)
+}
+
+/** Envoi via un modèle Brevo : l'objet vient du modèle, les paramètres sont des chaînes brutes (échappées par {{ params.X }}). */
+function toArtistTemplate(reg: RegistrationForNotify, templateId: number, params: Record<string, string>) {
+  return {
+    to: [{ email: reg.contactEmail, name: `${reg.firstName} ${reg.lastName}` }],
+    templateId,
+    params,
+  }
+}
+
 function toArtist(reg: RegistrationForNotify, subject: string, paragraphs: string[]) {
   return {
     to: [{ email: reg.contactEmail, name: `${reg.firstName} ${reg.lastName}` }],
@@ -92,6 +108,19 @@ export async function sendConfirmationEmail(reg: RegistrationForNotify, token: s
   if (!base) throw new Error('NEXT_PUBLIC_SITE_URL not configured: cannot build the confirmation link')
   const { lang, t } = textsFor(reg.language)
   const link = `${base}/${lang}/inscription/confirmer?token=${encodeURIComponent(token)}`
+  const templateId = templateIdFor(`BREVO_TEMPLATE_CONFIRMATION_${lang.toUpperCase()}`)
+  if (templateId) {
+    await sendBrevo(
+      toArtistTemplate(reg, templateId, {
+        FIRST_NAME: reg.firstName,
+        BUSINESS_NAME: reg.businessName,
+        CONFIRM_URL: link,
+        DAYS: String(CONFIRMATION_TTL_DAYS),
+        CONTACT_EMAIL: process.env.LISTING_CONTACT_EMAIL || DEFAULT_TEAM_EMAIL,
+      }),
+    )
+    return
+  }
   const v = { firstName: reg.firstName, businessName: reg.businessName, days: CONFIRMATION_TTL_DAYS }
   await sendBrevo(
     toArtist(reg, t.confirmation.subject, [
@@ -107,11 +136,23 @@ export async function sendConfirmationEmail(reg: RegistrationForNotify, token: s
 }
 
 export async function sendVerifiedEmail(reg: RegistrationForNotify, mapsUri: string): Promise<void> {
-  const { t } = textsFor(reg.language)
+  const { lang, t } = textsFor(reg.language)
   const v = {
     firstName: reg.firstName,
     businessName: reg.businessName,
     contactEmail: process.env.LISTING_CONTACT_EMAIL || DEFAULT_TEAM_EMAIL,
+  }
+  const templateId = templateIdFor(`BREVO_TEMPLATE_VERIFIED_${lang.toUpperCase()}`)
+  if (templateId) {
+    await sendBrevo(
+      toArtistTemplate(reg, templateId, {
+        FIRST_NAME: v.firstName,
+        BUSINESS_NAME: v.businessName,
+        MAPS_URL: mapsUri,
+        CONTACT_EMAIL: v.contactEmail,
+      }),
+    )
+    return
   }
   await sendBrevo(
     toArtist(reg, t.verified.subject, [
