@@ -542,7 +542,7 @@ Le verrou dure 5 minutes. Le contrôle du plafond compte les lignes dont `gmbCre
 
 ### Task 8 : Étape 4, vérification par l'artiste
 
-> **REPORTÉE (décision du 2026-12-09).** Le parcours est entièrement automatique : Google propose `AUTO` et la fiche est publiée environ 3 h plus tard, sans action de l'artiste. Cette tâche (page de saisie du code) n'est pas réalisée. Si `AUTO` n'est pas proposé, la demande passe en `NEEDS_REVIEW` avec alerte à l'équipe. À reprendre seulement si ce cas se produit réellement. Les tâches suivantes ne doivent pas en dépendre ; `finalizeIfVerified` (suivi `hasVoiceOfMerchant` → `VERIFIED`) est à porter dans la tâche 9.
+> **REPRISE EN VERSION MINIMALE (décision du 2026-12-09, tests réels).** Google ne propose plus `AUTO` : le parcours garde `AUTO` s'il est proposé, sinon repli SMS uniquement, sans équipe. L'artiste reçoit un e-mail avec un lien vers une petite page où Google envoie le code par SMS à son téléphone, qu'il saisit ensuite (`lib/registration/verification.ts`, routes `/api/artitude/verification/{state,start,complete}`, page `/[lang]/inscription/verification`). Un rappel unique à 3 jours est envoyé par le balayage. Pas de choix de méthode (`EMAIL`, courrier, appel non gérés), plafond global de 10 opérations par demande sans migration. Les interfaces ci-dessous sont celles du plan d'origine ; l'implémentation réelle est décrite dans `docs/gmb-auto-creation-runbook.md`.
 
 **Files :**
 - Create : `lib/registration/verification.ts`, `app/api/artitude/verification/start/route.ts`, `app/api/artitude/verification/complete/route.ts`, `app/api/artitude/verification/resend/route.ts`, `app/[lang]/inscription/verification/page.tsx`, `components/registration/VerifyListing.tsx`

@@ -59,7 +59,7 @@ Les [règles de l'API Google](https://developers.google.com/my-business/content/
 | 1. Inscription | Remplit le formulaire et passe Turnstile | Valide les données, envoie les photos sur R2, enregistre une demande dans `ArtitudeRegistration`, envoie l'e-mail de confirmation | `PENDING_CONFIRMATION` |
 | 2. Confirmation | Clique sur le lien reçu par e-mail | Contrôle les doublons, crée `Artist` et `ArtitudeArtist`, lance la création de la fiche | `CONFIRMED` |
 | 3. Création | Rien | Cherche un doublon, crée la fiche, ajoute les photos, envoie le lien de vérification | `AWAITING_VERIFICATION` |
-| 4. Vérification | Choisit une méthode sur une page Artitude, puis saisit le code | Déclenche et termine la vérification auprès de Google | `VERIFICATION_IN_PROGRESS` |
+| 4. Vérification | Repli SMS uniquement (si Google ne propose pas `AUTO`) : demande le SMS sur une page Artitude, puis saisit le code | Déclenche et termine la vérification auprès de Google | `VERIFICATION_IN_PROGRESS` |
 | 5. Fin | Rien | Détecte la vérification, enregistre le lien | `VERIFIED` |
 
 Le statut `NEEDS_REVIEW` s'ajoute hors du parcours normal : un humain doit intervenir, par exemple pour un doublon, un refus de Google ou un échec persistant.

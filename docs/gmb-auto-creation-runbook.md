@@ -8,7 +8,24 @@ Les photos suivent la convention historique : `ARTITUDE/<Prénom Nom>/<cover/mai
 
 ## Fonctionnement en bref
 
-La vérification est entièrement automatique. Google propose la méthode `AUTO` ; le site l'appelle (`verifyLocation`) juste après la création de la fiche. La fiche devient publique environ 3 heures plus tard (`hasVoiceOfMerchant`). Le traitement quotidien (cron Vercel `0 6 * * *`, route `/api/cron/registrations`) passe alors l'inscription en `VERIFIED` et écrit l'URL Maps dans `ArtitudeArtist.googleBusinessProfileUrl`. Il n'y a ni page de vérification pour l'artiste, ni saisie de code, ni e-mail de rappel. Si Google ne propose pas `AUTO`, l'inscription passe en `NEEDS_REVIEW` avec une alerte.
+La vérification est entièrement automatique. Google propose la méthode `AUTO` ; le site l'appelle (`verifyLocation`) juste après la création de la fiche. La fiche devient publique environ 3 heures plus tard (`hasVoiceOfMerchant`). Le traitement quotidien (cron Vercel `0 6 * * *`, route `/api/cron/registrations`) passe alors l'inscription en `VERIFIED` et écrit l'URL Maps dans `ArtitudeArtist.googleBusinessProfileUrl`. Dans ce cas il n'y a ni page de vérification pour l'artiste, ni saisie de code. Si Google ne propose pas `AUTO` mais propose `SMS`, le parcours de repli ci-dessous s'applique (aucune action de l'équipe). Ni `AUTO` ni `SMS` : l'inscription passe en `NEEDS_REVIEW` avec une alerte.
+
+## Parcours de repli : vérification par SMS saisie par l'artiste
+
+Constaté en test réel : Google ne propose plus `AUTO` (`SMS`, `EMAIL`, `OFFLINE_VIDEO` seulement). Quand `AUTO` est absent et que l'option `SMS` porte un numéro :
+
+1. À la création, la demande passe en `AWAITING_VERIFICATION` et l'artiste reçoit l'e-mail « Dernière étape : recevez un code par SMS » (lien `/<lang>/inscription/verification?token=...`). L'e-mail part **avant** la bascule de statut : s'il échoue, la demande reste `CONFIRMED` et suit les relances habituelles (nouvel essai le lendemain avec un nouveau jeton), donc aucun jeton n'est perdu. Le jeton clair n'est jamais stocké (seul `verificationTokenHash`) ; il expire au bout de 60 jours (`verificationExpiresAt`, le même délai que `NEVER_VERIFIED`).
+2. Sur la page, l'artiste voit son numéro masqué (`+33 •• •• •• 30`) et demande le SMS : Google l'envoie au numéro renvoyé par **sa propre** option `SMS` (jamais une saisie du navigateur). Il saisit ensuite le code à 6 chiffres. Un lien « Renvoyer un SMS » est disponible.
+3. Un code juste (`completeVerification`) passe la demande en `VERIFICATION_IN_PROGRESS` ; la publication intervient environ 2 à 3 h plus tard et le balayage quotidien (`finalizeIfVerified`) la passe en `VERIFIED` et envoie l'e-mail de fin. Une tentative immédiate de finalisation est faite à la saisie.
+4. Rappel : si aucun SMS n'a été demandé 3 jours après l'entrée en `AWAITING_VERIFICATION` (`reminderSentAt` vide), le balayage renvoie **un seul** rappel avec un nouveau lien (l'ancien lien cesse de fonctionner) et pose `reminderSentAt`. Si l'envoi échoue, l'ancien jeton est rétabli et le rappel est retenté au passage suivant. Sans action pendant 60 jours : `NEVER_VERIFIED` comme d'habitude.
+
+**Plafond.** Aucun champ dédié n'existe (pas de migration) : `verificationAttempts` compte ensemble les envois de SMS et les codes saisis, plafonné à **10 opérations** par demande (`MAX_VERIFICATION_OPERATIONS`). Le compteur est réservé de façon atomique avant l'appel Google : une erreur Google consomme donc une opération. Il est remis à zéro à chaque entrée en `AWAITING_VERIFICATION` (y compris après `retry`).
+
+**Si `VERIFICATION_ATTEMPTS_EXCEEDED` (TOO_MANY_ATTEMPTS).** La demande passe en `NEEDS_REVIEW`, l'équipe reçoit l'alerte (avec l'Excel d'import joint) et l'artiste l'e-mail d'attente ; la page affiche un message avec l'adresse de contact. Que faire : contacter l'artiste, puis soit faire la vérification à la main dans Google Business Profile et clore avec `close-verified`, soit `retry` (la demande repasse par `CONFIRMED` : nouveau lien et compteur à zéro).
+
+**Si Google ne propose plus de SMS à la saisie** (option `SMS` disparue entre l'e-mail et le clic) : `NEEDS_REVIEW` avec `NO_VERIFICATION_METHOD`, même traitement.
+
+Garanties : la page et les routes (`/api/artitude/verification/{state,start,complete}`) répondent 404 si `GMB_AUTO_CREATION_ENABLED` n'est pas `true`, ne renvoient jamais d'identifiant Google ni de numéro complet, et le code saisi n'est ni stocké ni journalisé. `isActive` n'est jamais modifié.
 
 Le même traitement quotidien relance les créations en échec (une fois par jour pendant 7 jours), purge les inscriptions non confirmées après 30 jours (données et photos R2 enregistrées pour la demande, non modifiées depuis sa création), signale le plafond de 50 créations par 24 h et escalade les fiches jamais publiées au bout de 60 jours. La route répond `{ skipped: true }` quand le drapeau est désactivé.
 
@@ -22,7 +39,7 @@ Le même traitement quotidien relance les créations en échec (une fois par jou
 - `VERIFIED` : fiche publique, URL en base, e-mail de fin envoyé à l'artiste. Statut final.
 - `NEEDS_REVIEW` : un humain doit intervenir (voir ci-dessous). L'artiste reçoit un e-mail d'attente.
 - `REJECTED` : clos à la main par `registration:admin reject`. Statut final ; l'`Artist` et l'`ArtitudeArtist` déjà créés sont conservés.
-- `AWAITING_VERIFICATION` existe dans l'énumération mais n'est jamais utilisé par le parcours.
+- `AWAITING_VERIFICATION` : repli SMS uniquement (Google ne propose pas `AUTO`) ; l'artiste doit demander puis saisir le code Google sur la page de vérification. Passe en `VERIFICATION_IN_PROGRESS` après un code juste.
 
 Sortie de `NEEDS_REVIEW` : uniquement vers `CONFIRMED` (retry), `VERIFIED` (close-verified) ou `REJECTED` (reject).
 
@@ -33,7 +50,8 @@ Sortie de `NEEDS_REVIEW` : uniquement vers `CONFIRMED` (retry), `VERIFIED` (clos
 | `NAME_MATCH` | Un `Artist` de même nom et prénom existe déjà ; aucun rattachement automatique. Posé au clic de confirmation. |
 | `CLOSED_TO_PUBLIC` | L'atelier ne reçoit pas de public : aucune fiche n'est créée. Posé au clic de confirmation. |
 | `GOOGLE_DUPLICATE` | Une fiche équivalente existe déjà chez Google (nom normalisé, code postal et numéro de rue identiques). |
-| `NO_VERIFICATION_METHOD` | Google ne propose pas `AUTO` pour cette fiche. |
+| `NO_VERIFICATION_METHOD` | Google ne propose ni `AUTO` ni `SMS` (avec numéro) pour cette fiche. |
+| `VERIFICATION_ATTEMPTS_EXCEEDED` | Plus de 10 opérations de vérification par SMS (envois et codes saisis) pour cette demande. |
 | `GOOGLE_REJECTED` | Google a refusé la demande de façon définitive (erreur non réessayable). Le détail figure dans l'alerte et dans `gmbLastError`. |
 | `PERSISTENT_FAILURE` | 7 échecs réessayables (un par passage quotidien, soit environ 7 jours). Le compteur est remis à zéro par `retry`. |
 | `NEVER_VERIFIED` | Aucune publication 60 jours après la création de la fiche. Rien n'est supprimé chez Google. |
@@ -110,10 +128,10 @@ Dans une préversion Vercel où le drapeau est activé, avec une fiche de test :
 
 ## Modèles d'e-mails Brevo (optionnels)
 
-Les e-mails de confirmation et de fiche publiée peuvent utiliser des modèles dessinés (HTML dans `templates/emails/`). Sans configuration, le code envoie les e-mails HTML en ligne actuels ; l'e-mail « en cours d'examen » et les alertes internes ne changent pas.
+Les e-mails de confirmation, de vérification par SMS et de fiche publiée peuvent utiliser des modèles dessinés (HTML dans `templates/emails/`). Sans configuration, le code envoie les e-mails HTML en ligne actuels ; l'e-mail « en cours d'examen » et les alertes internes ne changent pas.
 
 1. Aperçu local (sans réseau ni clé) : `pnpm brevo:templates preview <dossier>`, puis ouvrir les fichiers HTML produits.
-2. Création ou mise à jour dans Brevo (lit `BREVO_API_KEY`) : `pnpm brevo:templates sync`. Le script affiche les 4 lignes `BREVO_TEMPLATE_*=<id>`. `pnpm brevo:templates list` liste les modèles existants.
+2. Création ou mise à jour dans Brevo (lit `BREVO_API_KEY`) : `pnpm brevo:templates sync`. Le script affiche les 6 lignes `BREVO_TEMPLATE_*=<id>`. `pnpm brevo:templates list` liste les modèles existants.
 3. Coller ces lignes dans `.env.local`, puis dans les variables Vercel, et redéployer.
 4. Retour arrière : supprimer (ou vider) les variables `BREVO_TEMPLATE_*` et redéployer : les e-mails HTML en ligne reviennent. Après une modification des fichiers HTML, relancer `sync` (les identifiants ne changent pas).
 
