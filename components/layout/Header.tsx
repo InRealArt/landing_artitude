@@ -147,7 +147,7 @@ export default function Header({ dict, lang }: { dict: Dictionary; lang: string 
           </div>
 
           {/* CTA desktop */}
-          <Link href="#register" className="hidden md:inline-flex btn-action text-[10px] py-2.5 px-5">
+          <Link href="#register" className="btn-action max-md:!hidden text-[10px] py-2.5 px-5">
             {d.cta}
           </Link>
 
