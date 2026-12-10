@@ -2,6 +2,7 @@ import sharp, { type Metadata } from 'sharp'
 import { getAccessToken, gmbFetch } from '@/lib/gmb-client'
 import { TokenRefreshError } from './token-error'
 import type { GoogleLocationCandidate } from './duplicates'
+import type { AccountListing } from './map-listings'
 import type { GmbLocationPayload, GmbMediaCategory } from './location-payload'
 
 const INFO_API = 'https://mybusinessbusinessinformation.googleapis.com/v1'
@@ -216,4 +217,26 @@ export async function listVerifications(locationName: string): Promise<Array<{ n
 export async function hasVoiceOfMerchant(locationName: string): Promise<boolean> {
   const data = await call<{ hasVoiceOfMerchant?: boolean }>(`${VERIFICATION_API}/${locationName}/VoiceOfMerchantState`)
   return data.hasVoiceOfMerchant === true
+}
+
+const MAP_READ_MASK = 'name,title,storefrontAddress,latlng,metadata,openInfo,serviceArea,categories,websiteUri,profile'
+
+export async function listAccountListings(): Promise<AccountListing[]> {
+  const listings: AccountListing[] = []
+  let pageToken = ''
+  do {
+    const query = new URLSearchParams({ readMask: MAP_READ_MASK, pageSize: '100', ...(pageToken && { pageToken }) })
+    const data = await call<{ locations?: AccountListing[]; nextPageToken?: string }>(`${INFO_API}/${account()}/locations?${query}`)
+    listings.push(...(data.locations ?? []))
+    pageToken = data.nextPageToken ?? ''
+  } while (pageToken)
+  return listings
+}
+
+export async function getListingPhoto(locationName: string): Promise<string | undefined> {
+  const data = await call<{ mediaItems?: Array<{ mediaFormat?: string; googleUrl?: string; locationAssociation?: { category?: string } }> }>(
+    `${V4_API}/${account()}/${locationName}/media`,
+  )
+  const photos = (data.mediaItems ?? []).filter((m) => m.mediaFormat === 'PHOTO' && m.googleUrl)
+  return (photos.find((m) => m.locationAssociation?.category === 'COVER') ?? photos[0])?.googleUrl
 }

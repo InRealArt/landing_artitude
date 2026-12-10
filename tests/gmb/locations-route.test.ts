@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 import fr from '@/dictionaries/fr.json'
 import en from '@/dictionaries/en.json'
 
-const h = vi.hoisted(() => ({ findMany: vi.fn() }))
+const h = vi.hoisted(() => ({ findMany: vi.fn(), google: vi.fn() }))
+vi.mock('@/lib/gmb/map-cache', () => ({ getGoogleMapListings: h.google }))
 vi.mock('@/lib/prisma', () => ({ prisma: { artitudeRegistration: { findMany: h.findMany } } }))
 vi.mock('@/lib/dictionaries', () => ({
   hasLocale: (l: string) => l === 'fr' || l === 'en',
@@ -34,6 +35,7 @@ const call = async (url = 'http://localhost/api/gmb/locations?locale=fr') => {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  h.google.mockResolvedValue([])
   vi.stubGlobal('fetch', vi.fn(() => { throw new Error('no network') }))
 })
 
@@ -96,9 +98,36 @@ describe('carte', () => {
     expect(body.locations).toHaveLength(11)
   })
 
-  test('carte: aucun appel à Google', async () => {
-    h.findMany.mockResolvedValue([])
-    await call()
-    expect(fetch).not.toHaveBeenCalled()
+  const google = (n: number, title: string) => ({
+    locationName: 'locations/' + n,
+    location: { id: 'gmb-' + n, title, address: 'a', city: 'c', lat: 1, lng: 2 },
+  })
+
+  test('carte: fiches Google ajoutées, sans doublon avec la démonstration ni les inscriptions', async () => {
+    h.findMany.mockResolvedValue([reg(1, { gmbLocationName: 'locations/7' })])
+    h.google.mockResolvedValue([
+      google(5, 'Catherine Sénéchal - artiste Inrealart'),
+      google(6, 'Nelson Maz - artiste InRealArt'),
+      google(7, 'Autre nom chez Google'),
+      google(8, 'Atelier 1'),
+    ])
+    const { body } = await call()
+    expect(body.locations.slice(6).map((l: { id: string }) => l.id)).toEqual(['reg-p1', 'gmb-6'])
+    expect(body.source).toBe('mixed')
+  })
+
+  test('carte: Google en panne → démonstration et inscriptions', async () => {
+    h.findMany.mockResolvedValue([reg(1)])
+    h.google.mockRejectedValue(new Error('google down'))
+    const { status, body } = await call()
+    expect(status).toBe(200)
+    expect(body.locations).toHaveLength(7)
+  })
+
+  test('carte: base en panne → les fiches Google ne sont pas ajoutées', async () => {
+    h.findMany.mockRejectedValue(new Error('db down'))
+    h.google.mockResolvedValue([google(6, 'Nelson Maz')])
+    const { body } = await call()
+    expect(body.locations).toHaveLength(6)
   })
 })

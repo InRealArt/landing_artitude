@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getDictionary, hasLocale } from '@/lib/dictionaries'
+import { getGoogleMapListings } from '@/lib/gmb/map-cache'
+import { nameKey } from '@/lib/gmb/map-listings'
 import type { GmbLocation } from '@/types/gmb'
 
 export type { GmbLocation }
@@ -84,9 +86,10 @@ type RegistrationRow = {
   businessDescription: string
   websiteUri: string | null
   photoUrls: unknown
+  gmbLocationName?: string | null
 }
 
-async function buildFromRegistrations(locale: string): Promise<GmbLocation[]> {
+async function buildFromRegistrations(locale: string): Promise<{ locations: GmbLocation[]; googleNames: Set<string> }> {
   const rows = (await prisma.artitudeRegistration.findMany({
     where: { status: 'VERIFIED', latitude: { not: null }, longitude: { not: null } },
     orderBy: { createdAt: 'asc' },
@@ -102,6 +105,7 @@ async function buildFromRegistrations(locale: string): Promise<GmbLocation[]> {
       businessDescription: true,
       websiteUri: true,
       photoUrls: true,
+      gmbLocationName: true,
     },
   })) as RegistrationRow[]
 
@@ -128,7 +132,20 @@ async function buildFromRegistrations(locale: string): Promise<GmbLocation[]> {
       imageUrl: photos.cover || undefined,
     })
   }
-  return result
+  return { locations: result, googleNames: new Set(rows.flatMap((r) => (r.gmbLocationName ? [r.gmbLocationName] : []))) }
+}
+
+/** Fiches du compte Google absentes de la démonstration et des inscriptions. Google en panne : aucune. */
+async function buildFromGoogle(known: GmbLocation[], knownNames: Set<string>): Promise<GmbLocation[]> {
+  try {
+    const keys = new Set(known.map((l) => nameKey(l.title)))
+    return (await getGoogleMapListings())
+      .filter((g) => !knownNames.has(g.locationName) && !keys.has(nameKey(g.location.title)))
+      .map((g) => g.location)
+  } catch (err) {
+    console.error('[map] Google listings unavailable:', err instanceof Error ? err.message : 'unknown error')
+    return []
+  }
 }
 
 const CACHE_HEADERS = { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=3600' }
@@ -138,9 +155,11 @@ export async function GET(req: NextRequest) {
   const demo = await buildFallback(locale)
   try {
     const verified = await buildFromRegistrations(locale)
+    const google = await buildFromGoogle([...demo, ...verified.locations], verified.googleNames)
+    const extra = [...verified.locations, ...google]
     return NextResponse.json({
-      locations: [...demo, ...verified],
-      source: verified.length > 0 ? 'mixed' : 'fallback',
+      locations: [...demo, ...extra],
+      source: extra.length > 0 ? 'mixed' : 'fallback',
     }, { headers: CACHE_HEADERS })
   } catch {
     return NextResponse.json({ locations: demo, source: 'fallback' }, { headers: CACHE_HEADERS })
