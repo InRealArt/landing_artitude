@@ -251,5 +251,7 @@ export async function getListingPhoto(locationName: string, accountName: string)
     `${V4_API}/${accountName}/${locationName}/media`,
   )
   const photos = (data.mediaItems ?? []).filter((m) => m.mediaFormat === 'PHOTO' && m.googleUrl)
-  return (photos.find((m) => m.locationAssociation?.category === 'COVER') ?? photos[0])?.googleUrl
+  const url = (photos.find((m) => m.locationAssociation?.category === 'COVER') ?? photos[0])?.googleUrl
+  // « =s0 » désigne la photo d'origine (plusieurs Mo) ; la carte n'affiche que des vignettes
+  return url?.replace(/=s0$/, '=s400')
 }

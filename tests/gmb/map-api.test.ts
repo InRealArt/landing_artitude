@@ -30,6 +30,11 @@ describe('listAccountListings', () => {
 })
 
 describe('getListingPhoto', () => {
+  test('demande une vignette plutôt que la photo en taille d\'origine', async () => {
+    h.gmbFetch.mockResolvedValueOnce(json({ mediaItems: [{ mediaFormat: 'PHOTO', googleUrl: 'https://lh3.googleusercontent.com/p/abc=s0' }] }))
+    expect(await getListingPhoto('locations/1', 'accounts/7')).toBe('https://lh3.googleusercontent.com/p/abc=s400')
+  })
+
   test('préfère la couverture, sinon la première photo', async () => {
     const photo = (googleUrl: string, category: string) => ({ mediaFormat: 'PHOTO', googleUrl, locationAssociation: { category } })
     h.gmbFetch.mockResolvedValueOnce(json({ mediaItems: [photo('a', 'ADDITIONAL'), photo('b', 'COVER')] }))
