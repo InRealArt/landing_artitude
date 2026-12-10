@@ -373,7 +373,7 @@
         "publicAccessAppointment": "Uniquement sur rendez-vous",
         "publicAccessNo": "Non",
         "validationPublicAccess": "Veuillez indiquer si votre atelier reçoit du public.",
-        "termsLabel": "J'ai lu et j'accepte les conditions. Je consens expressément à la création automatique d'une fiche Google publique à partir des données et des photos que je fournis. Cette fiche est la propriété d'InRealArt ; elle peut m'être restituée, ou être retirée, sous 7 jours ouvrés sur simple demande à {email}.",
+        "termsLabel": "J'accepte les conditions et j'autorise InRealArt à créer et gérer pour moi une fiche Google publique avec les informations et les photos que je fournis. Je peux à tout moment demander à la récupérer ou à la faire retirer, en écrivant à {email} (traitement sous 7 jours ouvrés).",
         "validationTerms": "Veuillez accepter les conditions pour continuer.",
         "newsletterLabel": "Je souhaite recevoir les actualités InRealArt (facultatif).",
         "progressSendConfirmation": "Envoi de l'e-mail de confirmation",

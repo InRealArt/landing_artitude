@@ -725,7 +725,7 @@ export default function RegisterSection({
                       className="mt-1 h-4 w-4 accent-inkBlack border-borderLight"
                     />
                     <span className="text-[11px] text-grayText font-light leading-snug font-sans">
-                      {/* TEXTE JURIDIQUE PROVISOIRE (dictionnaires : register.termsLabel) : à faire valider par un juriste avant toute mise en production. */}
+                      {/* Texte de consentement (dictionnaires : register.termsLabel), non validé par un juriste. */}
                       {autoCreationEnabled ? d.termsLabel.replace('{email}', listingContactEmail) : d.consent}
                     </span>
                   </label>
