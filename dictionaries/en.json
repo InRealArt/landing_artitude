@@ -354,7 +354,7 @@
         "publicAccessAppointment": "By appointment only",
         "publicAccessNo": "No",
         "validationPublicAccess": "Please indicate whether your studio is open to the public.",
-        "termsLabel": "I accept the terms and authorise InRealArt to create and manage a public Google listing on my behalf with the information and photos I provide. I can ask at any time to take it over or have it removed, by writing to {email} (processed within 7 working days).",
+        "termsLabel": "I accept the terms and authorise InRealArt to create and manage a public Google listing on my behalf with the information and photos I provide. I can ask at any time to take it over, or for InRealArt to stop managing it, by writing to {email} (processed within 7 working days). Removal from Google Maps is decided by Google and is not guaranteed.",
         "validationTerms": "Please accept the terms to continue.",
         "newsletterLabel": "I would like to receive InRealArt news (optional).",
         "progressSendConfirmation": "Sending the confirmation e-mail",
