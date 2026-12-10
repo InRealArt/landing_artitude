@@ -98,6 +98,8 @@
             "Pour mieux vous contacter"
         ],
         "mapLabel": "Index Interactif",
+        "expandMap": "Agrandir",
+        "closeMap": "Fermer la carte",
         "mapHint": "Cliquez pour explorer",
         "joinIndex": "Rejoindre l'index",
         "ateliers": {

@@ -98,6 +98,8 @@
             "To reach you more easily"
         ],
         "mapLabel": "Interactive Index (Demo)",
+        "expandMap": "Expand",
+        "closeMap": "Close map",
         "mapHint": "Click to explore",
         "joinIndex": "Join the index",
         "ateliers": {

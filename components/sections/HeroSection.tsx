@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { gsap, registerGsap } from '@/lib/gsap'
 import type { Dictionary } from '@/lib/dictionaries'
 import type { GmbLocation } from '@/types/gmb'
+import MapModal from '@/components/ui/MapModal'
 
 const LeafletMap = dynamic(() => import('@/components/ui/LeafletMap'), {
   ssr: false,
@@ -25,6 +26,7 @@ export default function HeroSection({ dict, locale }: { dict: Dictionary; locale
   const widgetRef = useRef<HTMLDivElement>(null)
   const [locations, setLocations] = useState<GmbLocation[]>([])
   const [fetchError, setFetchError] = useState(false)
+  const [mapOpen, setMapOpen] = useState(false)
 
   useEffect(() => {
     setFetchError(false)
@@ -113,7 +115,21 @@ export default function HeroSection({ dict, locale }: { dict: Dictionary; locale
                   <span className="flex h-2 w-2 bg-gold animate-pulse" />
                   <span className="text-[10px] uppercase tracking-widest text-white/50 font-semibold font-display">{di.mapLabel}</span>
                 </div>
-                <div className="text-[9px] uppercase tracking-wider text-white/30 font-display">{di.mapHint}</div>
+                {locations.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setMapOpen(true)}
+                    aria-haspopup="dialog"
+                    className="flex items-center gap-2 text-[9px] uppercase tracking-wider text-white/60 hover:text-gold transition-colors font-display"
+                  >
+                    <span>{di.expandMap}</span>
+                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />
+                    </svg>
+                  </button>
+                ) : (
+                  <div className="text-[9px] uppercase tracking-wider text-white/30 font-display">{di.mapHint}</div>
+                )}
               </div>
 
               {/* Map — react-leaflet handles its own container */}
@@ -142,6 +158,12 @@ export default function HeroSection({ dict, locale }: { dict: Dictionary; locale
 
         </div>
       </div>
+
+      {mapOpen && (
+        <MapModal title={di.mapLabel} closeLabel={di.closeMap} onClose={() => setMapOpen(false)}>
+          <LeafletMap locations={locations} joinLabel={di.joinIndex} expanded onJoin={() => setMapOpen(false)} />
+        </MapModal>
+      )}
     </section>
   )
 }

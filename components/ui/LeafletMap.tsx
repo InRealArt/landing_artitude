@@ -13,6 +13,9 @@ delete (L.Icon.Default.prototype as unknown as Record<string, unknown>)._getIcon
 interface LeafletMapProps {
   locations: GmbLocation[]
   joinLabel: string
+  /** Grande carte (fenêtre) : zoom à la molette, cadrage et fiche adaptés. */
+  expanded?: boolean
+  onJoin?: () => void
 }
 
 const FALLBACK_IMAGE = 'https://images.unsplash.com/photo-1541701494587-cb58502866ab?q=80&w=150&auto=format&fit=crop'
@@ -97,9 +100,11 @@ function MapContent({
   locations,
   active,
   onSelect,
+  expanded,
 }: {
   locations: GmbLocation[]
   active: number
+  expanded: boolean
   onSelect: (idx: number) => void
 }) {
   const map = useMap()
@@ -110,11 +115,12 @@ function MapContent({
     const bounds = L.latLngBounds(locations.map((l) => [l.lat, l.lng] as [number, number]))
     const fit = () => {
       map.invalidateSize()
-      map.fitBounds(bounds, {
-        paddingTopLeft: [80, 30],
-        paddingBottomRight: [120, 120],
-        maxZoom: 6,
-      })
+      map.fitBounds(
+        bounds,
+        expanded
+          ? { paddingTopLeft: [40, 40], paddingBottomRight: [40, 160], maxZoom: 7 }
+          : { paddingTopLeft: [80, 30], paddingBottomRight: [120, 120], maxZoom: 6 },
+      )
     }
     map.whenReady(fit)
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -142,7 +148,7 @@ function MapContent({
   )
 }
 
-export default function LeafletMap({ locations, joinLabel }: LeafletMapProps) {
+export default function LeafletMap({ locations, joinLabel, expanded = false, onJoin }: LeafletMapProps) {
   const cardRef = useRef<HTMLDivElement>(null)
   const [active, setActive] = useState(0)
 
@@ -205,19 +211,19 @@ export default function LeafletMap({ locations, joinLabel }: LeafletMapProps) {
         style={{ width: '100%', height: '100%' }}
         zoomControl={false}
         attributionControl={false}
-        scrollWheelZoom={false}
-        doubleClickZoom={false}
+        scrollWheelZoom={expanded}
+        doubleClickZoom={expanded}
       >
         {/* Top-left: the info card covers the bottom of the map and the zoom controls sit top-right. CARTO requires this credit to stay visible. */}
         <AttributionControl position="topleft" prefix={false} />
-        <MapContent locations={locations} active={active} onSelect={handleSelect} />
+        <MapContent locations={locations} active={active} onSelect={handleSelect} expanded={expanded} />
         <ZoomControls />
       </MapContainer>
 
       {/* Info card overlay */}
       <div
         ref={cardRef}
-        className="absolute bottom-4 left-4 right-4 z-[1000] bg-canvas border border-borderLight p-4 shadow-2xl"
+        className={`absolute bottom-4 left-4 right-4 z-[1000] bg-canvas border border-borderLight p-4 shadow-2xl ${expanded ? 'sm:right-auto sm:w-[28rem]' : ''}`}
       >
         <div className="flex gap-4 items-center">
           <div
@@ -230,8 +236,8 @@ export default function LeafletMap({ locations, joinLabel }: LeafletMapProps) {
             }}
           />
           <div className="flex-1 space-y-1 min-w-0">
-            <div className="flex items-center justify-between gap-2">
-              <h4 className="font-serif font-bold text-inkBlack text-sm truncate">{loc.title}</h4>
+            <div className={`flex items-center justify-between gap-2 ${expanded ? 'flex-wrap' : ''}`}>
+              <h4 className={`font-serif font-bold text-inkBlack text-sm ${expanded ? '' : 'truncate'}`}>{loc.title}</h4>
               {loc.category && (
                 <span className="flex-shrink-0 border border-borderLight text-inkBlack text-[8px] uppercase tracking-widest px-2 py-0.5 font-semibold font-display">
                   {loc.category}
@@ -243,7 +249,7 @@ export default function LeafletMap({ locations, joinLabel }: LeafletMapProps) {
             </p>
             <div className="flex items-center justify-between pt-1">
               <span className="text-[9px] text-grayText uppercase tracking-wider font-display">📍 {loc.address}</span>
-              <a href="#register" className="text-[9px] text-gold hover:underline tracking-wider font-semibold uppercase font-display">
+              <a href="#register" onClick={onJoin} className="text-[9px] text-gold hover:underline tracking-wider font-semibold uppercase font-display">
                 {joinLabel}
               </a>
             </div>
