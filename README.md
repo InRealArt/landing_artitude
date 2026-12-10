@@ -47,7 +47,7 @@ Le détail (contrôles avant activation, retour arrière, signification des aler
 ## Fonctionnalités
 
 - **Page d'accueil multilingue** en français et en anglais (`/fr`, `/en`), avec une redirection selon la langue du navigateur (`proxy.ts`).
-- **Carte interactive des ateliers** (Leaflet et fonds de carte CARTO). Elle affiche une liste fixe d'ateliers, complétée par les inscriptions vérifiées (`VERIFIED`) lues en base et par les fiches vérifiées du compte Google Business Profile (mises en cache 6 h). Les fiches sans adresse publique, fermées ou de test sont écartées ; `lib/gmb/map-exclusions.ts` permet d'en retirer à la demande, et `pnpm map:preview` montre le résultat.
+- **Carte interactive des ateliers** (Leaflet et fonds de carte CARTO). Elle affiche une liste fixe d'ateliers, complétée par les inscriptions vérifiées (`VERIFIED`) lues en base et par les fiches vérifiées de tous les comptes Google Business Profile accessibles (mises en cache 6 h). Les fiches sans adresse publique, fermées ou de test sont écartées ; `lib/gmb/map-exclusions.ts` permet d'en retirer à la demande, et `pnpm map:preview` montre le résultat.
 - **Formulaire d'inscription** avec envoi des photos : photo principale, au moins une photo d'intérieur et photo du propriétaire obligatoires, 15 Mo maximum par photo (réduites dans le navigateur avant l'envoi, 4 Mo au total, limite Vercel de 4,5 Mo).
 - **Inscription à la newsletter** via Brevo.
 - **Page de mentions légales** (`/[lang]/legal-notice`).

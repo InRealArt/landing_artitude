@@ -110,6 +110,7 @@ describe('carte', () => {
       google(6, 'Nelson Maz - artiste InRealArt'),
       google(7, 'Autre nom chez Google'),
       google(8, 'Atelier 1'),
+      google(9, 'Maz Nelson'),
     ])
     const { body } = await call()
     expect(body.locations.slice(6).map((l: { id: string }) => l.id)).toEqual(['reg-p1', 'gmb-6'])

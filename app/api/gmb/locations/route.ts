@@ -140,7 +140,12 @@ async function buildFromGoogle(known: GmbLocation[], knownNames: Set<string>): P
   try {
     const keys = new Set(known.map((l) => nameKey(l.title)))
     return (await getGoogleMapListings())
-      .filter((g) => !knownNames.has(g.locationName) && !keys.has(nameKey(g.location.title)))
+      .filter((g) => {
+        const key = nameKey(g.location.title)
+        if (knownNames.has(g.locationName) || keys.has(key)) return false
+        keys.add(key) // un même artiste peut avoir une fiche dans deux comptes
+        return true
+      })
       .map((g) => g.location)
   } catch (err) {
     console.error('[map] Google listings unavailable:', err instanceof Error ? err.message : 'unknown error')

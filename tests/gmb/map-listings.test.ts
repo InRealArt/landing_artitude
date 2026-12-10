@@ -55,6 +55,12 @@ describe('buildMapListings', () => {
     expect(d.photo).not.toHaveBeenCalled()
   })
 
+  test('la photo est lue dans le compte qui possède la fiche', async () => {
+    const d = deps()
+    await buildMapListings([listing('1', { account: 'accounts/7' })], [], d)
+    expect(d.photo).toHaveBeenCalledWith('locations/1', 'accounts/7')
+  })
+
   test('exclusion par identifiant ou par nom', async () => {
     for (const excluded of ['locations/1', 'Anna Normand']) {
       const { shown, skipped } = await buildMapListings([listing('1')], [excluded], deps())

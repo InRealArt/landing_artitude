@@ -6,6 +6,8 @@ import type { GmbLocation } from '@/types/gmb'
 
 export type AccountListing = {
   name: string
+  /** Compte Google qui possède la fiche (nécessaire pour lire ses photos). */
+  account?: string
   title?: string
   storefrontAddress?: { addressLines?: string[]; postalCode?: string; locality?: string; regionCode?: string }
   latlng?: { latitude?: number; longitude?: number }
@@ -22,7 +24,7 @@ export type SkippedListing = { locationName: string; title: string; reason: stri
 
 type Deps = {
   geocode: (addressLine: string, postalCode: string, locality: string, regionCode: string) => Promise<{ lat: number; lng: number } | null>
-  photo: (locationName: string) => Promise<string | undefined>
+  photo: (locationName: string, account: string) => Promise<string | undefined>
   pause: () => Promise<unknown>
 }
 
@@ -98,7 +100,7 @@ export async function buildMapListings(
         websiteUri: listing.websiteUri || undefined,
         category: listing.categories?.primaryCategory?.displayName,
         description: listing.profile?.description,
-        imageUrl: await deps.photo(listing.name).catch(() => undefined),
+        imageUrl: await deps.photo(listing.name, listing.account ?? '').catch(() => undefined),
       },
     })
   }

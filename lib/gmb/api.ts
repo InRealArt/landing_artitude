@@ -7,6 +7,7 @@ import type { GmbLocationPayload, GmbMediaCategory } from './location-payload'
 
 const INFO_API = 'https://mybusinessbusinessinformation.googleapis.com/v1'
 const VERIFICATION_API = 'https://mybusinessverifications.googleapis.com/v1'
+const ACCOUNTS_API = 'https://mybusinessaccountmanagement.googleapis.com/v1'
 const V4_API = 'https://mybusiness.googleapis.com/v4'
 const UPLOAD_API = 'https://mybusiness.googleapis.com/upload/v1/media'
 
@@ -221,21 +222,33 @@ export async function hasVoiceOfMerchant(locationName: string): Promise<boolean>
 
 const MAP_READ_MASK = 'name,title,storefrontAddress,latlng,metadata,openInfo,serviceArea,categories,websiteUri,profile'
 
-export async function listAccountListings(): Promise<AccountListing[]> {
-  const listings: AccountListing[] = []
+/** Parcourt toutes les pages d'une liste Google. */
+async function listAll<T>(url: string, key: string, params: Record<string, string>): Promise<T[]> {
+  const items: T[] = []
   let pageToken = ''
   do {
-    const query = new URLSearchParams({ readMask: MAP_READ_MASK, pageSize: '100', ...(pageToken && { pageToken }) })
-    const data = await call<{ locations?: AccountListing[]; nextPageToken?: string }>(`${INFO_API}/${account()}/locations?${query}`)
-    listings.push(...(data.locations ?? []))
-    pageToken = data.nextPageToken ?? ''
+    const query = new URLSearchParams({ ...params, ...(pageToken && { pageToken }) })
+    const data = await call<Record<string, unknown>>(`${url}?${query}`)
+    items.push(...((data[key] as T[] | undefined) ?? []))
+    pageToken = (data.nextPageToken as string | undefined) ?? ''
   } while (pageToken)
-  return listings
+  return items
 }
 
-export async function getListingPhoto(locationName: string): Promise<string | undefined> {
+/** Fiches de tous les comptes accessibles : le groupe « IRA » et les fiches hors groupe. */
+export async function listAccountListings(): Promise<AccountListing[]> {
+  const accounts = await listAll<{ name: string }>(`${ACCOUNTS_API}/accounts`, 'accounts', {})
+  const listings = new Map<string, AccountListing>()
+  for (const { name: account } of accounts) {
+    const found = await listAll<AccountListing>(`${INFO_API}/${account}/locations`, 'locations', { readMask: MAP_READ_MASK, pageSize: '100' })
+    for (const listing of found) if (!listings.has(listing.name)) listings.set(listing.name, { ...listing, account })
+  }
+  return [...listings.values()]
+}
+
+export async function getListingPhoto(locationName: string, accountName: string): Promise<string | undefined> {
   const data = await call<{ mediaItems?: Array<{ mediaFormat?: string; googleUrl?: string; locationAssociation?: { category?: string } }> }>(
-    `${V4_API}/${account()}/${locationName}/media`,
+    `${V4_API}/${accountName}/${locationName}/media`,
   )
   const photos = (data.mediaItems ?? []).filter((m) => m.mediaFormat === 'PHOTO' && m.googleUrl)
   return (photos.find((m) => m.locationAssociation?.category === 'COVER') ?? photos[0])?.googleUrl

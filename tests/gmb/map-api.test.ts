@@ -9,15 +9,20 @@ const json = (body: unknown) => new Response(JSON.stringify(body))
 
 beforeEach(() => {
   h.gmbFetch.mockReset()
-  vi.stubEnv('GOOGLE_GMB_ACCOUNT_ID', '42')
 })
 
 describe('listAccountListings', () => {
-  test('suit la pagination', async () => {
+  test('lit tous les comptes accessibles, avec pagination et sans répéter une fiche', async () => {
+    h.gmbFetch.mockResolvedValueOnce(json({ accounts: [{ name: 'accounts/42' }, { name: 'accounts/7' }] }))
     h.gmbFetch.mockResolvedValueOnce(json({ locations: [{ name: 'locations/1' }], nextPageToken: 'p2' }))
     h.gmbFetch.mockResolvedValueOnce(json({ locations: [{ name: 'locations/2' }] }))
-    expect((await listAccountListings()).map((l) => l.name)).toEqual(['locations/1', 'locations/2'])
-    const url = new URL(h.gmbFetch.mock.calls[1][0])
+    h.gmbFetch.mockResolvedValueOnce(json({ locations: [{ name: 'locations/2' }, { name: 'locations/3' }] }))
+    expect((await listAccountListings()).map((l) => [l.name, l.account])).toEqual([
+      ['locations/1', 'accounts/42'],
+      ['locations/2', 'accounts/42'],
+      ['locations/3', 'accounts/7'],
+    ])
+    const url = new URL(h.gmbFetch.mock.calls[2][0])
     expect(url.pathname).toBe('/v1/accounts/42/locations')
     expect(url.searchParams.get('pageToken')).toBe('p2')
     expect(url.searchParams.get('readMask')).toContain('metadata')
@@ -28,10 +33,10 @@ describe('getListingPhoto', () => {
   test('préfère la couverture, sinon la première photo', async () => {
     const photo = (googleUrl: string, category: string) => ({ mediaFormat: 'PHOTO', googleUrl, locationAssociation: { category } })
     h.gmbFetch.mockResolvedValueOnce(json({ mediaItems: [photo('a', 'ADDITIONAL'), photo('b', 'COVER')] }))
-    expect(await getListingPhoto('locations/1')).toBe('b')
+    expect(await getListingPhoto('locations/1', 'accounts/7')).toBe('b')
     h.gmbFetch.mockResolvedValueOnce(json({ mediaItems: [{ mediaFormat: 'VIDEO', googleUrl: 'v' }, photo('a', 'ADDITIONAL')] }))
-    expect(await getListingPhoto('locations/1')).toBe('a')
+    expect(await getListingPhoto('locations/1', 'accounts/7')).toBe('a')
     h.gmbFetch.mockResolvedValueOnce(json({}))
-    expect(await getListingPhoto('locations/1')).toBeUndefined()
+    expect(await getListingPhoto('locations/1', 'accounts/7')).toBeUndefined()
   })
 })
