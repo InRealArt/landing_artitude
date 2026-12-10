@@ -6,6 +6,8 @@ export interface GmbLocation {
   lat: number
   lng: number
   websiteUri?: string
+  /** Fiche de l'atelier sur Google Maps */
+  mapsUrl?: string
   category?: string
   description?: string
   imageUrl?: string

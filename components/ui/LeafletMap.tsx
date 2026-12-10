@@ -13,6 +13,7 @@ delete (L.Icon.Default.prototype as unknown as Record<string, unknown>)._getIcon
 interface LeafletMapProps {
   locations: GmbLocation[]
   joinLabel: string
+  mapsLabel: string
   /** Grande carte (fenêtre) : zoom à la molette, cadrage et fiche adaptés. */
   expanded?: boolean
   onJoin?: () => void
@@ -148,7 +149,7 @@ function MapContent({
   )
 }
 
-export default function LeafletMap({ locations, joinLabel, expanded = false, onJoin }: LeafletMapProps) {
+export default function LeafletMap({ locations, joinLabel, mapsLabel, expanded = false, onJoin }: LeafletMapProps) {
   const cardRef = useRef<HTMLDivElement>(null)
   const [active, setActive] = useState(0)
 
@@ -247,6 +248,16 @@ export default function LeafletMap({ locations, joinLabel, expanded = false, onJ
             <p className="text-[10px] text-grayText font-light line-clamp-2 font-sans leading-relaxed">
               {loc.description ?? loc.address}
             </p>
+            {loc.mapsUrl && (
+              <a
+                href={loc.mapsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-block pt-1 text-[9px] text-inkBlack underline underline-offset-2 hover:text-gold tracking-wider font-semibold uppercase font-display"
+              >
+                {mapsLabel} ↗
+              </a>
+            )}
             <div className="flex items-center justify-between pt-1">
               <span className="text-[9px] text-grayText uppercase tracking-wider font-display">📍 {loc.address}</span>
               <a href="#register" onClick={onJoin} className="text-[9px] text-gold hover:underline tracking-wider font-semibold uppercase font-display">

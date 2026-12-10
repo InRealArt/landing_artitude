@@ -11,7 +11,7 @@ export type AccountListing = {
   title?: string
   storefrontAddress?: { addressLines?: string[]; postalCode?: string; locality?: string; regionCode?: string }
   latlng?: { latitude?: number; longitude?: number }
-  metadata?: { hasVoiceOfMerchant?: boolean }
+  metadata?: { hasVoiceOfMerchant?: boolean; mapsUri?: string }
   openInfo?: { status?: string }
   serviceArea?: { businessType?: string }
   categories?: { primaryCategory?: { displayName?: string } }
@@ -25,7 +25,6 @@ export type SkippedListing = { locationName: string; title: string; reason: stri
 type Deps = {
   geocode: (addressLine: string, postalCode: string, locality: string, regionCode: string) => Promise<{ lat: number; lng: number } | null>
   photo: (locationName: string, account: string) => Promise<string | undefined>
-  pause: () => Promise<unknown>
 }
 
 /** Clé de comparaison d'un nom d'atelier : « Lepage Gil - artiste InRealArt » et « Gil Lepage » sont identiques. */
@@ -60,7 +59,6 @@ export async function buildMapListings(
 ): Promise<{ shown: MapListing[]; skipped: SkippedListing[] }> {
   const shown: MapListing[] = []
   const skipped: SkippedListing[] = []
-  let geocoded = 0
 
   for (const listing of listings) {
     const title = listing.title ?? ''
@@ -79,8 +77,6 @@ export async function buildMapListings(
         ? { lat: listing.latlng.latitude, lng: listing.latlng.longitude }
         : null
     if (!point) {
-      // Nominatim impose au plus une requête par seconde
-      if (geocoded++ > 0) await deps.pause()
       point = await deps.geocode(street, postalCode, address.locality!, address.regionCode ?? 'FR')
     }
     if (!point) {
@@ -98,6 +94,7 @@ export async function buildMapListings(
         lat: point.lat,
         lng: point.lng,
         websiteUri: listing.websiteUri || undefined,
+        mapsUrl: listing.metadata?.mapsUri,
         category: listing.categories?.primaryCategory?.displayName,
         description: listing.profile?.description,
         imageUrl: await deps.photo(listing.name, listing.account ?? '').catch(() => undefined),

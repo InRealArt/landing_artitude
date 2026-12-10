@@ -117,6 +117,28 @@ describe('carte', () => {
     expect(body.source).toBe('mixed')
   })
 
+  test('carte: lien Google Maps repris pour la démonstration, les inscriptions et les fiches Google', async () => {
+    h.findMany.mockResolvedValue([
+      reg(1, { gmbLocationName: 'locations/7', artitudeArtist: { googleBusinessProfileUrl: 'https://maps/reg1' } }),
+      reg(2, { gmbLocationName: 'locations/9' }),
+    ])
+    const withUrl = (n: number, title: string) => ({ ...google(n, title), location: { ...google(n, title).location, mapsUrl: 'https://maps/' + n } })
+    h.google.mockResolvedValue([withUrl(5, 'Catherine Sénéchal - artiste Inrealart'), withUrl(6, 'Nelson Maz'), withUrl(9, 'Autre nom')])
+    const { body } = await call()
+    const urls = Object.fromEntries(body.locations.map((l: { id: string; mapsUrl?: string }) => [l.id, l.mapsUrl]))
+    expect(urls).toMatchObject({ 'catherine-senechal': 'https://maps/5', 'reg-p1': 'https://maps/reg1', 'reg-p2': 'https://maps/9', 'gmb-6': 'https://maps/6' })
+  })
+
+  test.each(['fr', 'en'])('carte %s: aucun doublon avec les ateliers fixes, tous ont un nom', async (locale) => {
+    h.findMany.mockResolvedValue([])
+    h.google.mockResolvedValue(
+      ['Florence Autelin', 'Catherine Sénéchal', 'Sandrine Hirson', 'François Poulat', 'Franck Alagna', 'Eaudalix'].map((n, i) => google(i, n + ' - artiste Inrealart')),
+    )
+    const { body } = await call('http://localhost/api/gmb/locations?locale=' + locale)
+    expect(body.locations).toHaveLength(6)
+    for (const l of body.locations) expect(l.title).not.toBe(l.id)
+  })
+
   test('carte: Google en panne → démonstration et inscriptions', async () => {
     h.findMany.mockResolvedValue([reg(1)])
     h.google.mockRejectedValue(new Error('google down'))

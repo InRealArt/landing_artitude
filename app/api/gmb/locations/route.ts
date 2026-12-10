@@ -87,9 +87,10 @@ type RegistrationRow = {
   websiteUri: string | null
   photoUrls: unknown
   gmbLocationName?: string | null
+  artitudeArtist?: { googleBusinessProfileUrl: string | null } | null
 }
 
-async function buildFromRegistrations(locale: string): Promise<{ locations: GmbLocation[]; googleNames: Set<string> }> {
+async function buildFromRegistrations(locale: string): Promise<{ locations: GmbLocation[]; byGoogleName: Map<string, GmbLocation> }> {
   const rows = (await prisma.artitudeRegistration.findMany({
     where: { status: 'VERIFIED', latitude: { not: null }, longitude: { not: null } },
     orderBy: { createdAt: 'asc' },
@@ -106,6 +107,7 @@ async function buildFromRegistrations(locale: string): Promise<{ locations: GmbL
       websiteUri: true,
       photoUrls: true,
       gmbLocationName: true,
+      artitudeArtist: { select: { googleBusinessProfileUrl: true } },
     },
   })) as RegistrationRow[]
 
@@ -113,13 +115,15 @@ async function buildFromRegistrations(locale: string): Promise<{ locations: GmbL
   const disciplines = dict.register.disciplines as Array<{ value: string; label: string }>
 
   const result: GmbLocation[] = []
+  const byGoogleName = new Map<string, GmbLocation>()
   for (const row of rows) {
     if (row.latitude == null || row.longitude == null) continue
     const lat = Number(row.latitude)
     const lng = Number(row.longitude)
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue
     const photos = (row.photoUrls ?? {}) as { cover?: string }
-    result.push({
+    const mapsUrl = row.artitudeArtist?.googleBusinessProfileUrl
+    const location: GmbLocation = {
       id: `reg-${row.publicId}`,
       title: row.businessName,
       address: `${row.addressLine}, ${row.postalCode} ${row.locality}`,
@@ -130,23 +134,37 @@ async function buildFromRegistrations(locale: string): Promise<{ locations: GmbL
       category: disciplines.find((d) => d.value === row.discipline)?.label,
       description: row.businessDescription,
       imageUrl: photos.cover || undefined,
-    })
+      mapsUrl: mapsUrl?.startsWith('https://') ? mapsUrl : undefined,
+    }
+    result.push(location)
+    if (row.gmbLocationName) byGoogleName.set(row.gmbLocationName, location)
   }
-  return { locations: result, googleNames: new Set(rows.flatMap((r) => (r.gmbLocationName ? [r.gmbLocationName] : []))) }
+  return { locations: result, byGoogleName }
 }
 
-/** Fiches du compte Google absentes de la démonstration et des inscriptions. Google en panne : aucune. */
-async function buildFromGoogle(known: GmbLocation[], knownNames: Set<string>): Promise<GmbLocation[]> {
+/**
+ * Fiches Google absentes de la démonstration et des inscriptions. Une fiche déjà affichée ne fait que lui apporter
+ * son lien Google Maps. Google en panne : aucune.
+ */
+async function buildFromGoogle(demo: GmbLocation[], registered: GmbLocation[], byGoogleName: Map<string, GmbLocation>): Promise<GmbLocation[]> {
   try {
-    const keys = new Set(known.map((l) => nameKey(l.title)))
-    return (await getGoogleMapListings())
-      .filter((g) => {
-        const key = nameKey(g.location.title)
-        if (knownNames.has(g.locationName) || keys.has(key)) return false
-        keys.add(key) // un même artiste peut avoir une fiche dans deux comptes
-        return true
-      })
-      .map((g) => g.location)
+    // L'identifiant des ateliers fixes porte le nom de l'artiste, quelle que soit la langue du titre
+    const byKey = new Map<string, GmbLocation>([
+      ...registered.map((l) => [nameKey(l.title), l] as const),
+      ...demo.map((l) => [nameKey(l.id), l] as const),
+    ])
+    const added: GmbLocation[] = []
+    for (const { locationName, location } of await getGoogleMapListings()) {
+      const key = nameKey(location.title)
+      const existing = byGoogleName.get(locationName) ?? byKey.get(key)
+      if (existing) {
+        existing.mapsUrl ??= location.mapsUrl
+        continue
+      }
+      byKey.set(key, location) // un même artiste peut avoir une fiche dans deux comptes
+      added.push(location)
+    }
+    return added
   } catch (err) {
     console.error('[map] Google listings unavailable:', err instanceof Error ? err.message : 'unknown error')
     return []
@@ -160,7 +178,7 @@ export async function GET(req: NextRequest) {
   const demo = await buildFallback(locale)
   try {
     const verified = await buildFromRegistrations(locale)
-    const google = await buildFromGoogle([...demo, ...verified.locations], verified.googleNames)
+    const google = await buildFromGoogle(demo, verified.locations, verified.byGoogleName)
     const extra = [...verified.locations, ...google]
     return NextResponse.json({
       locations: [...demo, ...extra],

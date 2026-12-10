@@ -6,7 +6,7 @@ const listing = (id: string, over: Partial<AccountListing> = {}): AccountListing
   title: 'Anna Normand - artiste InRealArt',
   storefrontAddress: { addressLines: ['3 rue des Arts'], postalCode: '33000', locality: 'Bordeaux', regionCode: 'FR' },
   latlng: { latitude: 44.8, longitude: -0.5 },
-  metadata: { hasVoiceOfMerchant: true },
+  metadata: { hasVoiceOfMerchant: true, mapsUri: 'https://maps.google.com/maps?cid=1' },
   openInfo: { status: 'OPEN' },
   categories: { primaryCategory: { displayName: "Atelier d'artiste" } },
   ...over,
@@ -14,7 +14,6 @@ const listing = (id: string, over: Partial<AccountListing> = {}): AccountListing
 const deps = () => ({
   geocode: vi.fn(async () => ({ lat: 1, lng: 2 })),
   photo: vi.fn(async () => 'https://lh3/photo' as string | undefined),
-  pause: vi.fn(async () => {}),
 })
 
 describe('nameKey', () => {
@@ -34,7 +33,7 @@ describe('buildMapListings', () => {
         location: {
           id: 'gmb-1', title: 'Anna Normand - artiste InRealArt', address: '3 rue des Arts, 33000 Bordeaux', city: 'Bordeaux',
           lat: 44.8, lng: -0.5, category: "Atelier d'artiste", imageUrl: 'https://lh3/photo',
-          websiteUri: undefined, description: undefined,
+          websiteUri: undefined, description: undefined, mapsUrl: 'https://maps.google.com/maps?cid=1',
         },
       },
     ])
@@ -69,12 +68,11 @@ describe('buildMapListings', () => {
     }
   })
 
-  test('sans coordonnées Google : géocode, une requête à la fois avec une pause entre deux', async () => {
+  test('sans coordonnées Google : géocode l\'adresse', async () => {
     const d = deps()
     const { shown } = await buildMapListings([listing('1', { latlng: undefined }), listing('2', { latlng: undefined })], [], d)
     expect(shown.map((s) => [s.location.lat, s.location.lng])).toEqual([[1, 2], [1, 2]])
     expect(d.geocode).toHaveBeenCalledWith('3 rue des Arts', '33000', 'Bordeaux', 'FR')
-    expect(d.pause).toHaveBeenCalledTimes(1)
   })
 
   test('géocodage sans résultat : écartée ; photo en échec : affichée sans photo', async () => {

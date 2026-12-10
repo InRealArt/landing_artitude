@@ -135,7 +135,7 @@ export default function HeroSection({ dict, locale }: { dict: Dictionary; locale
               {/* Map — react-leaflet handles its own container */}
               <div className="relative bg-[#1a1a1a] aspect-[4/5]">
                 {locations.length > 0
-                  ? <LeafletMap locations={locations} joinLabel={di.joinIndex} />
+                  ? <LeafletMap locations={locations} joinLabel={di.joinIndex} mapsLabel={di.viewOnMaps} />
                   : fetchError
                     ? (
                       <div className="absolute inset-0 flex items-center justify-center">
@@ -161,7 +161,7 @@ export default function HeroSection({ dict, locale }: { dict: Dictionary; locale
 
       {mapOpen && (
         <MapModal title={di.mapLabel} closeLabel={di.closeMap} onClose={() => setMapOpen(false)}>
-          <LeafletMap locations={locations} joinLabel={di.joinIndex} expanded onJoin={() => setMapOpen(false)} />
+          <LeafletMap locations={locations} joinLabel={di.joinIndex} mapsLabel={di.viewOnMaps} expanded onJoin={() => setMapOpen(false)} />
         </MapModal>
       )}
     </section>

@@ -97,9 +97,10 @@
             "Your client reviews",
             "To reach you more easily"
         ],
-        "mapLabel": "Interactive Index (Demo)",
+        "mapLabel": "Interactive Index",
         "expandMap": "Expand",
         "closeMap": "Close map",
+        "viewOnMaps": "View on Google Maps",
         "mapHint": "Click to explore",
         "joinIndex": "Join the index",
         "ateliers": {
@@ -132,6 +133,26 @@
                 "title": "Catherine Sénéchal Studio",
                 "category": "Painter",
                 "description": "Catherine Sénéchal is a self-taught artist from a family of painters and musicians. She has been painting since the age of 15 and has exhibited for over 25 years in major Parisian salons and on recognised online galleries. Her work, guided by instinct and sensitivity, emerges from a free play of colours and papers, without a predefined subject, opening onto a poetic universe. Represented by InRealArt, her work is part of a journey of symbolic recognition and cultural transmission. InRealArt enables business leaders and executives to acquire her works through art leasing solutions."
+            },
+            "sandrine-hirson": {
+                "title": "Sandrine Hirson Studio",
+                "category": "Painter",
+                "description": "A French painter, Sandrine Hirson has been exploring abstraction since the mid-1990s, with oil paint as her medium of choice — chosen for its ability to hold light, to give body to matter, to bring into being what resists words. Her work is rooted in the elements: sky, earth, ocean."
+            },
+            "francois-poulat": {
+                "title": "François Poulat Studio",
+                "category": "Painter",
+                "description": "François Poulat is a self-taught French painter based in Gironde. His contemporary approach brings together Pop Art, comics and a certain poetic realism."
+            },
+            "franck-alagna": {
+                "title": "Franck Alagna Studio",
+                "category": "Painter",
+                "description": "Marked from childhood by the work of André Masson, Franck Alagna embraced art at the age of 13, fascinated by canvases that blend dream and reality."
+            },
+            "eaudalix": {
+                "title": "Eaudalix Studio",
+                "category": "Painter",
+                "description": "A self-taught French artist, she works with an intensely colourful palette, where black-outlined shapes and patterns vibrate with an instinctive, expressive energy."
             }
         }
     },
