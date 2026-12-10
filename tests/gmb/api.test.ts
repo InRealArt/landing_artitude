@@ -18,7 +18,7 @@ import { TokenRefreshError } from '@/lib/gmb/token-error'
 import { getAccessToken, gmbFetch } from '@/lib/gmb-client'
 import {
   GmbApiError, addMedia, createLocation, fetchVerificationOptions, getLocationMetadata,
-  hasVoiceOfMerchant, searchGoogleLocations, verifyLocation,
+  hasVoiceOfMerchant, listVerifications, searchGoogleLocations, verifyLocation,
 } from '@/lib/gmb/api'
 import type { GmbLocationPayload } from '@/lib/gmb/location-payload'
 
@@ -126,6 +126,14 @@ describe('vérification', () => {
     fetchMock.mockResolvedValue(reply(200, { options: [{ verificationMethod: 'AUTO' }] }))
     await expect(fetchVerificationOptions('locations/9', 'fr')).resolves.toEqual([{ verificationMethod: 'AUTO' }])
     expect(lastUrl()).toBe('https://mybusinessverifications.googleapis.com/v1/locations/9:fetchVerificationOptions')
+  })
+
+  test('liste des vérifications', async () => {
+    fetchMock.mockResolvedValue(reply(200, { verifications: [{ name: 'locations/9/verifications/1', state: 'COMPLETED' }] }))
+    await expect(listVerifications('locations/9')).resolves.toEqual([{ name: 'locations/9/verifications/1', state: 'COMPLETED' }])
+    expect(lastUrl()).toBe('https://mybusinessverifications.googleapis.com/v1/locations/9/verifications')
+    fetchMock.mockResolvedValue(reply(200, {}))
+    await expect(listVerifications('locations/9')).resolves.toEqual([])
   })
 
   test('voice of merchant', async () => {

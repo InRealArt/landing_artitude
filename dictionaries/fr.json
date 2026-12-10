@@ -509,6 +509,8 @@
             "wrongCode": "Ce code n'est pas correct. Vérifiez le SMS et réessayez.",
             "badFormat": "Le code comporte exactement 6 chiffres.",
             "success": "Merci, votre numéro est vérifié. Votre fiche sera visible publiquement sur Google Maps d'ici quelques heures. Vous n'avez rien d'autre à faire.",
+            "successAuto": "Merci, la vérification de votre fiche est lancée. Elle sera visible publiquement sur Google Maps d'ici quelques heures. Vous n'avez rien d'autre à faire.",
+            "inReview": "Votre demande est en cours d'examen par notre équipe. Nous reviendrons vers vous par e-mail. Vous pouvez aussi nous écrire à {email}.",
             "successPublished": "Merci, votre fiche est vérifiée et déjà publiée sur Google Maps. Vous n'avez rien d'autre à faire.",
             "done": "Cette vérification est déjà terminée. Votre fiche sera publiée prochainement ; vous n'avez rien d'autre à faire.",
             "expired": "Ce lien a expiré. Contactez-nous à {email}, nous vous aiderons.",

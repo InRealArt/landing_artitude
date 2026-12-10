@@ -5,7 +5,7 @@ import Button from '@/components/ui/Button'
 import type { Dictionary } from '@/lib/dictionaries'
 
 type Texts = Dictionary['registration']['verification']
-type Screen = 'loading' | 'START' | 'ENTER_CODE' | 'LOAD_ERROR' | 'SUCCESS' | 'SUCCESS_PUBLISHED' | 'DONE' | 'EXPIRED' | 'INVALID' | 'TOO_MANY' | 'NO_SMS'
+type Screen = 'loading' | 'START' | 'ENTER_CODE' | 'LOAD_ERROR' | 'SUCCESS' | 'SUCCESS_AUTO' | 'SUCCESS_PUBLISHED' | 'DONE' | 'IN_REVIEW' | 'EXPIRED' | 'INVALID' | 'TOO_MANY' | 'NO_SMS'
 type Notice = 'wrongCode' | 'badFormat' | 'resent' | 'error' | null
 
 async function post<T>(url: string, body: Record<string, unknown>): Promise<T | null> {
@@ -58,7 +58,7 @@ export default function VerifyListing({ dict, token, contactEmail }: { dict: Tex
         if (resend) setNotice('resent')
         break
       case 'AUTO_STARTED':
-        setScreen('SUCCESS')
+        setScreen('SUCCESS_AUTO')
         break
       case 'NO_SMS_OPTION':
         setScreen('NO_SMS')
@@ -68,6 +68,7 @@ export default function VerifyListing({ dict, token, contactEmail }: { dict: Tex
         break
       case 'EXPIRED':
       case 'INVALID':
+      case 'IN_REVIEW':
       case 'ALREADY_DONE':
         setScreen(data.outcome === 'ALREADY_DONE' ? 'DONE' : data.outcome)
         break
@@ -106,6 +107,7 @@ export default function VerifyListing({ dict, token, contactEmail }: { dict: Tex
         break
       case 'EXPIRED':
       case 'INVALID':
+      case 'IN_REVIEW':
         setScreen(data.outcome)
         break
       case 'ALREADY_DONE':
@@ -121,6 +123,8 @@ export default function VerifyListing({ dict, token, contactEmail }: { dict: Tex
 
   const final: Partial<Record<Screen, string>> = {
     SUCCESS: dict.success,
+    SUCCESS_AUTO: dict.successAuto,
+    IN_REVIEW: dict.inReview,
     SUCCESS_PUBLISHED: dict.successPublished,
     DONE: dict.done,
     EXPIRED: dict.expired,

@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma'
-import { GmbApiError, completeVerification, fetchVerificationOptions, verifyLocation } from '@/lib/gmb/api'
+import { GmbApiError, completeVerification, fetchVerificationOptions, listVerifications, verifyLocation } from '@/lib/gmb/api'
 import { MAX_VERIFICATION_OPERATIONS } from './config'
 import { alertTeam, sendPendingReviewEmail, type AlertKind } from './notify'
 import { finalizeIfVerified, logFailure, setStatus, startAutoVerification } from './provision'
@@ -18,13 +18,13 @@ import { hashToken } from './tokens'
 
 type Reg = NonNullable<Awaited<ReturnType<typeof prisma.artitudeRegistration.findUnique>>>
 
-export type VerificationState = 'START' | 'ENTER_CODE' | 'DONE' | 'EXPIRED' | 'INVALID' | 'TOO_MANY'
+export type VerificationState = 'START' | 'ENTER_CODE' | 'DONE' | 'EXPIRED' | 'INVALID' | 'TOO_MANY' | 'IN_REVIEW'
 export type VerificationContext = { state: VerificationState; businessName?: string; maskedPhone?: string }
 
-export type StartOutcome = 'SENT' | 'AUTO_STARTED' | 'NO_SMS_OPTION' | 'TOO_MANY_ATTEMPTS' | 'EXPIRED' | 'INVALID' | 'ALREADY_DONE' | 'ERROR'
+export type StartOutcome = 'SENT' | 'AUTO_STARTED' | 'NO_SMS_OPTION' | 'TOO_MANY_ATTEMPTS' | 'EXPIRED' | 'INVALID' | 'ALREADY_DONE' | 'IN_REVIEW' | 'ERROR'
 export type SubmitOutcome =
   | 'COMPLETED' | 'WRONG_CODE' | 'INVALID_CODE_FORMAT' | 'NOT_STARTED' | 'TOO_MANY_ATTEMPTS'
-  | 'EXPIRED' | 'INVALID' | 'ALREADY_DONE' | 'ERROR'
+  | 'EXPIRED' | 'INVALID' | 'ALREADY_DONE' | 'IN_REVIEW' | 'ERROR'
 
 const PIN_FORMAT = /^\d{6}$/
 const TOO_MANY_REASON = 'VERIFICATION_ATTEMPTS_EXCEEDED'
@@ -39,7 +39,7 @@ export function maskPhone(raw: string): string {
 
 function stateOf(reg: Reg): VerificationState {
   if (reg.status === 'VERIFICATION_IN_PROGRESS' || reg.status === 'VERIFIED') return 'DONE'
-  if (reg.status === 'NEEDS_REVIEW') return reg.reviewReason === TOO_MANY_REASON ? 'TOO_MANY' : 'INVALID'
+  if (reg.status === 'NEEDS_REVIEW') return reg.reviewReason === TOO_MANY_REASON ? 'TOO_MANY' : 'IN_REVIEW'
   if (reg.status !== 'AWAITING_VERIFICATION') return 'INVALID'
   if (!reg.verificationExpiresAt || reg.verificationExpiresAt.getTime() < Date.now()) return 'EXPIRED'
   if (reg.verificationAttempts >= MAX_VERIFICATION_OPERATIONS) return 'TOO_MANY'
@@ -89,11 +89,11 @@ async function claimOperation(reg: Reg): Promise<number | null> {
 }
 
 /** Garde commune : renvoie la demande si elle peut encore agir, sinon le résultat à renvoyer tel quel. */
-async function gate(token: string): Promise<{ reg: Reg } | { outcome: 'INVALID' | 'EXPIRED' | 'ALREADY_DONE' | 'TOO_MANY_ATTEMPTS' }> {
+async function gate(token: string): Promise<{ reg: Reg } | { outcome: 'INVALID' | 'EXPIRED' | 'ALREADY_DONE' | 'TOO_MANY_ATTEMPTS' | 'IN_REVIEW' }> {
   const reg = await findByToken(token)
   if (!reg) return { outcome: 'INVALID' }
   const state = stateOf(reg)
-  if (state === 'INVALID' || state === 'EXPIRED') return { outcome: state }
+  if (state === 'INVALID' || state === 'EXPIRED' || state === 'IN_REVIEW') return { outcome: state }
   if (state === 'DONE') return { outcome: 'ALREADY_DONE' }
   if (state === 'TOO_MANY') {
     if (reg.status === 'AWAITING_VERIFICATION') await escalateTooMany(reg)
@@ -180,9 +180,14 @@ export async function submitCode(token: string, pin: string): Promise<{ outcome:
     return { outcome: 'WRONG_CODE' }
   }
   try {
-    const { state } = await completeVerification(reg.gmbVerificationName, pin)
-    // Réponse 200 avec un état explicite autre que COMPLETED (ex. FAILED, PENDING) : code non accepté, jamais de bascule.
-    if (state !== undefined && state !== 'COMPLETED') {
+    let { state } = await completeVerification(reg.gmbVerificationName, pin)
+    // Réponse 200 sans état : on ne présume pas du succès, on relit la vérification chez Google.
+    if (state === undefined && reg.gmbLocationName) {
+      const known = await listVerifications(reg.gmbLocationName)
+      state = known.find((v) => v.name === reg.gmbVerificationName)?.state
+    }
+    // Tout autre état que COMPLETED (FAILED, PENDING, introuvable) : code non accepté, jamais de bascule.
+    if (state !== 'COMPLETED') {
       logFailure('verification code', new Error('not completed'))
       return await rejected()
     }

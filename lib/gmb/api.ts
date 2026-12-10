@@ -207,6 +207,12 @@ export async function completeVerification(verificationName: string, pin: string
   return { state: data.verification?.state }
 }
 
+/** Vérifications connues de Google pour la fiche (sert à confirmer un état absent de la réponse de complete). */
+export async function listVerifications(locationName: string): Promise<Array<{ name: string; state?: string }>> {
+  const data = await call<{ verifications?: Array<{ name: string; state?: string }> }>(`${VERIFICATION_API}/${locationName}/verifications`)
+  return data.verifications ?? []
+}
+
 export async function hasVoiceOfMerchant(locationName: string): Promise<boolean> {
   const data = await call<{ hasVoiceOfMerchant?: boolean }>(`${VERIFICATION_API}/${locationName}/VoiceOfMerchantState`)
   return data.hasVoiceOfMerchant === true

@@ -489,6 +489,8 @@
             "wrongCode": "This code is not correct. Check the SMS and try again.",
             "badFormat": "The code is exactly 6 digits.",
             "success": "Thank you, your number is verified. Your listing will be publicly visible on Google Maps within a few hours. There is nothing else to do.",
+            "successAuto": "Thank you, the verification of your listing has started. It will be publicly visible on Google Maps within a few hours. There is nothing else to do.",
+            "inReview": "Our team is reviewing your request. We will get back to you by e-mail. You can also write to us at {email}.",
             "successPublished": "Thank you, your listing is verified and already live on Google Maps. There is nothing else to do.",
             "done": "This verification is already complete. Your listing will be published shortly; there is nothing else to do.",
             "expired": "This link has expired. Contact us at {email} and we will help you.",

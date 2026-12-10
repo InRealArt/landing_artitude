@@ -31,7 +31,7 @@ const h = vi.hoisted(() => {
   }
   return {
     rows, prismaMock,
-    fetchVerificationOptions: vi.fn(), verifyLocation: vi.fn(), completeVerification: vi.fn(),
+    fetchVerificationOptions: vi.fn(), verifyLocation: vi.fn(), completeVerification: vi.fn(), listVerifications: vi.fn(),
     hasVoiceOfMerchant: vi.fn(), getLocationMetadata: vi.fn(),
     alertTeam: vi.fn(), sendPendingReviewEmail: vi.fn(), sendVerifiedEmail: vi.fn(), sendVerificationRequestEmail: vi.fn(),
   }
@@ -43,7 +43,7 @@ vi.mock('@/lib/gmb/api', async () => {
   return {
     GmbApiError: actual.GmbApiError,
     fetchVerificationOptions: h.fetchVerificationOptions, verifyLocation: h.verifyLocation,
-    completeVerification: h.completeVerification, hasVoiceOfMerchant: h.hasVoiceOfMerchant,
+    completeVerification: h.completeVerification, listVerifications: h.listVerifications, hasVoiceOfMerchant: h.hasVoiceOfMerchant,
     getLocationMetadata: h.getLocationMetadata,
     searchGoogleLocations: vi.fn(), createLocation: vi.fn(), addMedia: vi.fn(),
   }
@@ -128,8 +128,19 @@ describe('loadVerificationContext', () => {
     row().status = 'NEEDS_REVIEW'
     row().reviewReason = 'VERIFICATION_ATTEMPTS_EXCEEDED'
     expect((await loadVerificationContext(TOKEN)).state).toBe('TOO_MANY')
-    row().reviewReason = 'GOOGLE_DUPLICATE'
-    expect((await loadVerificationContext(TOKEN)).state).toBe('INVALID')
+  })
+  test('revue manuelle pour une autre raison : IN_REVIEW, y compris sur les deux actions, sans appel Google', async () => {
+    row().status = 'NEEDS_REVIEW'
+    row().reviewReason = 'NO_VERIFICATION_METHOD'
+    expect(await loadVerificationContext(TOKEN)).toEqual({ state: 'IN_REVIEW' })
+    expect(await startVerification(TOKEN)).toEqual({ outcome: 'IN_REVIEW' })
+    expect(await submitCode(TOKEN, '123456')).toEqual({ outcome: 'IN_REVIEW' })
+    expect(h.fetchVerificationOptions).not.toHaveBeenCalled()
+    expect(h.completeVerification).not.toHaveBeenCalled()
+  })
+  test('demande rejetée : INVALID', async () => {
+    row().status = 'REJECTED'
+    expect(await loadVerificationContext(TOKEN)).toEqual({ state: 'INVALID' })
   })
 })
 
@@ -286,6 +297,31 @@ describe('submitCode', () => {
     expect(await submitCode(TOKEN, '123456')).toEqual({ outcome: 'WRONG_CODE' })
     expect(row().status).toBe('AWAITING_VERIFICATION')
     expect(row().verificationAttempts).toBe(1)
+  })
+
+  test('200 sans état, vérification COMPLETED dans la liste Google : code accepté', async () => {
+    h.completeVerification.mockResolvedValue({})
+    h.listVerifications.mockResolvedValue([{ name: 'locations/123/verifications/9', state: 'COMPLETED' }])
+    expect(await submitCode(TOKEN, '123456')).toEqual({ outcome: 'COMPLETED', published: false })
+    expect(h.listVerifications).toHaveBeenCalledWith('locations/123')
+    expect(row().status).toBe('VERIFICATION_IN_PROGRESS')
+  })
+
+  test.each([
+    ['encore PENDING', [{ name: 'locations/123/verifications/9', state: 'PENDING' }]],
+    ['absente (seule une autre est COMPLETED)', [{ name: 'locations/123/verifications/8', state: 'COMPLETED' }]],
+  ])('200 sans état, vérification %s : WRONG_CODE, aucune bascule', async (_label, list) => {
+    h.completeVerification.mockResolvedValue({})
+    h.listVerifications.mockResolvedValue(list)
+    expect(await submitCode(TOKEN, '123456')).toEqual({ outcome: 'WRONG_CODE' })
+    expect(row().status).toBe('AWAITING_VERIFICATION')
+  })
+
+  test('200 sans état et liste indisponible : ERROR, aucune bascule', async () => {
+    h.completeVerification.mockResolvedValue({})
+    h.listVerifications.mockRejectedValue(new GmbApiError('x', 503, ''))
+    expect(await submitCode(TOKEN, '123456')).toEqual({ outcome: 'ERROR' })
+    expect(row().status).toBe('AWAITING_VERIFICATION')
   })
 
   test('le mauvais code qui atteint le plafond : TOO_MANY_ATTEMPTS et NEEDS_REVIEW', async () => {
