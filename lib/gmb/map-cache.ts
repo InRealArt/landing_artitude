@@ -14,6 +14,6 @@ export const loadMapListings = async () =>
   })
 
 /** Google n'est interrogé qu'une fois toutes les 6 h ; un échec n'est pas mis en cache. */
-export const getGoogleMapListings = unstable_cache(async () => (await loadMapListings()).shown, ['gmb-map-listings'], {
+export const getGoogleMapListings = unstable_cache(async () => (await loadMapListings()).shown, ['gmb-map-listings-v2'], {
   revalidate: REVALIDATE_SECONDS,
 })
