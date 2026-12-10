@@ -1,6 +1,7 @@
 'use client'
 
 import { useRef, useState, DragEvent, ChangeEvent } from 'react'
+import { MAX_SOURCE_PHOTO_SIZE } from '@/lib/photo-compress'
 
 interface PhotoUploadZoneProps {
   label: string
@@ -10,7 +11,6 @@ interface PhotoUploadZoneProps {
 }
 
 const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp']
-const MAX_SIZE_BYTES = 1 * 1024 * 1024 // 1 MB
 
 export default function PhotoUploadZone({ label, hint, onChange, value }: PhotoUploadZoneProps) {
   const inputRef = useRef<HTMLInputElement>(null)
@@ -21,7 +21,7 @@ export default function PhotoUploadZone({ label, hint, onChange, value }: PhotoU
   const handleFile = (file: File) => {
     setSizeError(false)
     if (!ACCEPTED_TYPES.includes(file.type)) return
-    if (file.size > MAX_SIZE_BYTES) {
+    if (file.size > MAX_SOURCE_PHOTO_SIZE) {
       setSizeError(true)
       return
     }
@@ -88,13 +88,13 @@ export default function PhotoUploadZone({ label, hint, onChange, value }: PhotoU
           `}
         >
           <span className="text-2xl text-grayText">+</span>
-          <span className="text-[10px] text-grayText font-sans text-center px-4">{hint ?? `JPG, PNG ou WebP · max ${MAX_SIZE_BYTES / 1024 / 1024} Mo`}</span>
+          <span className="text-[10px] text-grayText font-sans text-center px-4">{hint ?? `JPG, PNG ou WebP · max ${MAX_SOURCE_PHOTO_SIZE / 1024 / 1024} Mo`}</span>
         </div>
       )}
 
       {sizeError && (
         <p className="text-[10px] text-red-500 font-sans">
-          Fichier trop lourd — max 1 Mo
+          Fichier trop lourd — max 15 Mo
         </p>
       )}
 

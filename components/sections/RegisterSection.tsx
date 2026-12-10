@@ -6,10 +6,10 @@ import { useGsapReveal } from '@/hooks/useGsapReveal'
 import type { Dictionary } from '@/lib/dictionaries'
 import HoursGrid, { defaultHours, DayHours } from '@/components/ui/HoursGrid'
 import PhotoUploadZone from '@/components/ui/PhotoUploadZone'
+import { compressPhotos, MAX_SOURCE_PHOTO_SIZE, PhotoCompressionError } from '@/lib/photo-compress'
 import TurnstileWidget, { type TurnstileHandle } from '@/components/ui/TurnstileWidget'
 import { registerEndpoint, mapRegisterError } from '@/lib/registration/form-gate'
 
-const MAX_PHOTO_SIZE = 1 * 1024 * 1024 // 1 MB
 
 // ── Validators ──────────────────────────────────────────────────────────────
 
@@ -413,24 +413,24 @@ export default function RegisterSection({
     }
 
     const photoChecks = [
-      { file: photoCover, label: d.photoCover },
-      { file: photoExterior1, label: d.photoExterior1 },
-      { file: photoExterior2, label: d.photoExterior2 },
-      { file: photoExterior3, label: d.photoExterior3 },
-      { file: photoInterior1, label: d.photoInterior1 },
-      { file: photoInterior2, label: d.photoInterior2 },
-      { file: photoInterior3, label: d.photoInterior3 },
-      { file: photoInterior4, label: d.photoInterior4 },
-      { file: photoOwner, label: d.photoOwner },
-      { file: photoArtwork1, label: d.photoArtwork1 },
-      { file: photoArtwork2, label: d.photoArtwork2 },
-      { file: photoArtwork3, label: d.photoArtwork3 },
-      { file: photoArtwork4, label: d.photoArtwork4 },
-      { file: photoArtwork5, label: d.photoArtwork5 },
-    ].filter((c): c is { file: File; label: string } => c.file !== null)
+      { key: 'photoCover', file: photoCover, label: d.photoCover },
+      { key: 'photoExterior1', file: photoExterior1, label: d.photoExterior1 },
+      { key: 'photoExterior2', file: photoExterior2, label: d.photoExterior2 },
+      { key: 'photoExterior3', file: photoExterior3, label: d.photoExterior3 },
+      { key: 'photoInterior1', file: photoInterior1, label: d.photoInterior1 },
+      { key: 'photoInterior2', file: photoInterior2, label: d.photoInterior2 },
+      { key: 'photoInterior3', file: photoInterior3, label: d.photoInterior3 },
+      { key: 'photoInterior4', file: photoInterior4, label: d.photoInterior4 },
+      { key: 'photoOwner', file: photoOwner, label: d.photoOwner },
+      { key: 'photoArtwork1', file: photoArtwork1, label: d.photoArtwork1 },
+      { key: 'photoArtwork2', file: photoArtwork2, label: d.photoArtwork2 },
+      { key: 'photoArtwork3', file: photoArtwork3, label: d.photoArtwork3 },
+      { key: 'photoArtwork4', file: photoArtwork4, label: d.photoArtwork4 },
+      { key: 'photoArtwork5', file: photoArtwork5, label: d.photoArtwork5 },
+    ].filter((c): c is { key: string; file: File; label: string } => c.file !== null)
 
     for (const { file, label } of photoChecks) {
-      if (file.size > MAX_PHOTO_SIZE) {
+      if (file.size > MAX_SOURCE_PHOTO_SIZE) {
         setErrorMsg(d.errorPhotoSize.replace('{label}', label).replace('{size}', (file.size / 1024 / 1024).toFixed(1)))
         return
       }
@@ -461,7 +461,17 @@ export default function RegisterSection({
     try {
       // Step 1 — validation
       setProgressSteps((prev) => updateStep(prev, 'validate', 'running'))
-      await new Promise((r) => setTimeout(r, 400))
+
+      let uploads: File[]
+      try {
+        uploads = await compressPhotos(photoChecks.map((c) => c.file))
+      } catch (err) {
+        if (!(err instanceof PhotoCompressionError)) throw err
+        setProgressSteps((prev) => updateStep(prev, 'validate', 'error'))
+        setProgressError(d.errorPhotoRead.replace('{label}', photoChecks[err.index].label))
+        setSubmitting(false)
+        return
+      }
 
       const fd = new FormData()
       fd.append('firstName', firstName)
@@ -487,20 +497,7 @@ export default function RegisterSection({
       if (website) fd.append('websiteUri', website)
       if (description) fd.append('description', description)
       fd.append('hours', JSON.stringify(hours))
-      fd.append('photoCover', photoCover)
-      if (photoExterior1) fd.append('photoExterior1', photoExterior1)
-      if (photoExterior2) fd.append('photoExterior2', photoExterior2)
-      if (photoExterior3) fd.append('photoExterior3', photoExterior3)
-      if (photoInterior1) fd.append('photoInterior1', photoInterior1)
-      if (photoInterior2) fd.append('photoInterior2', photoInterior2)
-      if (photoInterior3) fd.append('photoInterior3', photoInterior3)
-      if (photoInterior4) fd.append('photoInterior4', photoInterior4)
-      fd.append('photoOwner', photoOwner)
-      if (photoArtwork1) fd.append('photoArtwork1', photoArtwork1)
-      if (photoArtwork2) fd.append('photoArtwork2', photoArtwork2)
-      if (photoArtwork3) fd.append('photoArtwork3', photoArtwork3)
-      if (photoArtwork4) fd.append('photoArtwork4', photoArtwork4)
-      if (photoArtwork5) fd.append('photoArtwork5', photoArtwork5)
+      photoChecks.forEach(({ key }, i) => fd.append(key, uploads[i]))
 
       setProgressSteps((prev) => updateStep(prev, 'validate', 'done'))
 
